@@ -181,7 +181,7 @@ static int list_folder(struct folder *d,const char *cursor) {
     return failure || fflush(stdout)!=0 ? issue("未能输出完整的目录清单。") : 0;
 }
 
-static int evict_file(struct folder *d,const char *hex,const char *identity) {
+static int evict_file(struct folder *d,const char *hex,const char *identity, int ranged, int64_t requested, int64_t length) {
     char name[NAME_MAX+1],expected[PATH_MAX];
     if (!decode(hex,strlen(hex),name)) return issue("选中的文件名无效。");
     if (snprintf(expected,sizeof(expected),"%s/%s",d->path,name)>=(int)sizeof(expected))
@@ -202,30 +202,52 @@ static int evict_file(struct folder *d,const char *hex,const char *identity) {
     if (page<=0 || page>(1<<20) || before.st_size<0) {close(fd);return issue("无法核对文件大小或页大小。");}
     snprintf(fdlink,sizeof(fdlink),"/proc/self/fd/%d",fd);
     size_t span=before.st_size<LEAF_SAMPLE_LIMIT?(size_t)before.st_size:(size_t)LEAF_SAMPLE_LIMIT;
-    int64_t resident=leaf_sample(fd,span,(size_t)page);
+    off_t start = 0;
+    if (ranged && !leaf_page_range(before.st_size, requested, length, page, &start, &span)) {
+        close(fd); return issue("所选区间超出文件、超过 128 MiB 或未包含完整的系统页。");
+    }
+    int64_t resident=leaf_sample(fd,start,span,(size_t)page);
     if (resident<0 || (before.st_uid!=geteuid() && access(fdlink,W_OK)!=0)) {
         close(fd);return issue("无法核实驻留统计，已跳过。");
     }
     if (fstat(fd,&after) || !leaf_same_stat(&before,&after) || after.st_nlink!=1 || !at_location(fd,expected)) {
         close(fd);return issue("执行前的文件身份或属性发生变化。");
     }
-    int rc=before.st_size?posix_fadvise(fd,0,0,POSIX_FADV_DONTNEED):0;
+    int rc=before.st_size?posix_fadvise(fd,start,ranged?(off_t)span:0,POSIX_FADV_DONTNEED):0;
     if (rc) {close(fd);return issue("文件系统拒绝逐出建议。");}
-    int64_t later=leaf_sample(fd,span,(size_t)page);
+    int64_t later=leaf_sample(fd,start,span,(size_t)page);
     if (fstat(fd,&after) || !leaf_same_stat(&before,&after) || after.st_nlink!=1
         || !at_location(fd,expected) || (after.st_uid!=geteuid() && access(fdlink,W_OK)!=0)) later=-1;
-    printf("DONE %jd %ld %zu %" PRId64 " %" PRId64 "\n",(intmax_t)before.st_size,page,span,resident,later);
+    printf("%s %jd %ld %zu %" PRId64 " %" PRId64, ranged ? "RANGE" : "DONE",
+           (intmax_t)before.st_size, page, span, resident, later);
+    if (ranged) printf(" %jd", (intmax_t)start);
+    putchar('\n');
     close(fd);
     return 0;
+}
+
+static int read_bytes(const char *arg, int64_t *value) {
+    if (!*arg || strspn(arg, "0123456789") != strlen(arg)) return 0;
+    errno = 0;
+    char *end;
+    intmax_t number = strtoimax(arg, &end, 10);
+    if (errno || *end || number < 0 || number > INT64_MAX) return 0;
+    *value = (int64_t)number;
+    return 1;
 }
 
 int main(int argc,char **argv) {
     if (geteuid()!=0) return issue("需要 Root 授权。");
     int listing=argc==5 && !strcmp(argv[1],"list"),evict=argc==6 && !strcmp(argv[1],"evict");
-    if (!listing && !evict) return issue("未知的后端文件请求。");
+    int ranged = argc == 8 && !strcmp(argv[1], "evict-range");
+    int64_t start = 0, length = 0;
+    if (ranged && (!read_bytes(argv[6], &start) || !read_bytes(argv[7], &length)
+                   || length <= 0 || length > LEAF_SAMPLE_LIMIT))
+        return issue("无效的文件区间。");
+    if (!listing && !evict && !ranged) return issue("未知的后端文件请求。");
     struct folder d={.fd=-1};
     int ok=open_folder(&d,argv[2],argv[3]);
-    int rc=ok?(listing?list_folder(&d,argv[4]):evict_file(&d,argv[4],argv[5]))
+    int rc=ok?(listing?list_folder(&d,argv[4]):evict_file(&d,argv[4],argv[5],ranged,start,length))
              :issue("当前用户下载目录或子目录无法安全打开。");
     if (d.fd>=0) close(d.fd);
     return rc;

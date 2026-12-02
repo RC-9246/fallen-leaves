@@ -75,7 +75,7 @@ public final class WatchEditor {
   }
 
   private static final class Form extends LinearLayout {
-    final Trigger threshold, interval;
+    final Trigger threshold, interval, pressure;
     final RadioButton reminder, reclaim, local;
     final CheckBox gc, sqlite, allocator;
     final Switch lowMemoryOnly;
@@ -90,6 +90,19 @@ public final class WatchEditor {
       setFocusableInTouchMode(true);
       threshold = new Trigger(this, "按内存占用触发", "占用比例（%）", 99, saved.usedPercent);
       interval = new Trigger(this, "按时间间隔触发", "间隔（分钟）", 1440, saved.intervalMinutes);
+      pressure = new Trigger(this, "按持续内存压力触发（PSI）", "部分任务等待内存的时间比例（%）", 99, saved.pressurePercent);
+      pressure.value.setText(draft == null ? String.valueOf(saved.pressurePercent)
+          : draft.getString("psiPercent", String.valueOf(saved.pressurePercent)));
+      pressure.enabled.setChecked(draft == null ? saved.pressureEnabled
+          : draft.getBoolean("psiEnabled", saved.pressureEnabled));
+      boolean pressureReadable = MemStats.read(activity).psiSome >= 0;
+      pressure.enabled.setEnabled(pressureReadable || pressure.enabled.isChecked());
+      pressure.updateEnabled();
+      TextView pressureHint = new TextView(activity);
+      pressureHint.setText(pressureReadable
+          ? "每 30 秒读取内核 PSI some 的 10 秒平均值。连续 3 次达到阈值触发，降至阈值的一半后可再次触发。压力和占用触发共用 30 分钟冷却。"
+          : "当前无法读取内核内存压力。此条件会跳过，已选的其他条件继续工作。");
+      addView(pressureHint);
       threshold.value.setText(draft == null ? String.valueOf(saved.usedPercent) : draft.getString("percent"));
       interval.value.setText(draft == null ? String.valueOf(saved.intervalMinutes) : draft.getString("minutes"));
       threshold.enabled.setChecked(draft == null ? saved.thresholdEnabled : draft.getBoolean("threshold"));
@@ -182,6 +195,7 @@ public final class WatchEditor {
       if (draft != null) {
         threshold.value.setError(draft.getString("percentError"));
         interval.value.setError(draft.getString("minutesError"));
+        pressure.value.setError(draft.getString("psiError"));
         if (draft.containsKey("feedback")) showError(draft.getString("feedback"));
       }
     }
@@ -212,7 +226,7 @@ public final class WatchEditor {
     }
 
     void updateButton(AlertDialog dialog) {
-      boolean active = threshold.enabled.isChecked() || interval.enabled.isChecked();
+      boolean active = threshold.enabled.isChecked() || interval.enabled.isChecked() || pressure.enabled.isChecked();
       String label = active ? (WatchService.isRunning() ? "保存更改" : "启用监控")
                             : (WatchService.isRunning() ? "保存并停止" : "保存设置");
       dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(label);
@@ -229,6 +243,10 @@ public final class WatchEditor {
       state.putString("percent", threshold.value.getText().toString());
       state.putBoolean("interval", interval.enabled.isChecked());
       state.putString("minutes", interval.value.getText().toString());
+      state.putBoolean("psiEnabled", pressure.enabled.isChecked());
+      state.putString("psiPercent", pressure.value.getText().toString());
+      if (pressure.value.getError() != null)
+        state.putString("psiError", pressure.value.getError().toString());
       state.putString("mode", mode().name());
       state.putInt("localScopes", scopes());
       state.putBoolean("lowMemoryOnly", lowMemoryOnly.isChecked());
@@ -272,7 +290,7 @@ public final class WatchEditor {
     AlertDialog dialog = builder.create();
     dialog.setOnShowListener(ignored -> {
       form.updateButton(dialog);
-      for (Trigger trigger : new Trigger[] {form.threshold, form.interval}) {
+      for (Trigger trigger : new Trigger[] {form.threshold, form.interval, form.pressure}) {
         trigger.enabled.setOnCheckedChangeListener((button, checked) -> {
           trigger.updateEnabled();
           form.updateButton(dialog);
@@ -286,10 +304,16 @@ public final class WatchEditor {
           (percent < 0 ? form.threshold.value : form.interval.value).requestFocus();
           return;
         }
+        int psiPercent = form.pressure.read();
+        if (psiPercent < 0) {
+          form.pressure.value.requestFocus();
+          return;
+        }
         WatchService.Mode mode = form.mode();
         try {
           callback.onSave(new WatchConfig(form.threshold.enabled.isChecked(), percent,
-              form.interval.enabled.isChecked(), minutes, mode, form.lowMemoryOnly.isChecked(), form.scopes()));
+              form.interval.enabled.isChecked(), minutes, mode, form.lowMemoryOnly.isChecked(), form.scopes(),
+              form.pressure.enabled.isChecked(), psiPercent));
           dialog.dismiss();
         } catch (IllegalArgumentException | IllegalStateException e) {
           form.showError(e.getMessage() == null ? "无法保存监控设置。" : e.getMessage());

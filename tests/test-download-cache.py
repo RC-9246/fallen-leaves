@@ -65,6 +65,27 @@ def main():
         assert set(by_name) == {'pages','file'}
         item = by_name['file']
         shell('cat ' + folder + '/file >/dev/null', root=True)
+        unit = 1024 * 1024
+        for offset, length in (('-1', '4096'), ('0', '0'), ('2', '1'),
+                               (str(len(contents)), '4096'), ('0', str(129 * unit)),
+                               ('9223372036854775808', '4096')):
+            assert invoke('evict-range', parent, item[1], item[3], offset, length, check=False).returncode
+        # Inward alignment must discard neither of the two adjacent partially selected pages.
+        ranged = invoke('evict-range', parent, item[1], item[3], str(unit - 1), str(unit + 2)).stdout.split()
+        assert ranged[0] == 'RANGE'
+        file_size, page_size, covered, hot, remaining, offset = map(int, ranged[1:])
+        assert file_size == len(contents) and offset == unit and covered == unit
+        assert hot == unit // page_size and 0 <= remaining <= hot
+        fields = invoke('evict', parent, item[1], item[3]).stdout.split()
+        assert fields[0] == 'DONE'
+        size, page, span, before, after = map(int, fields[1:])
+        assert size == span == len(contents) and page == page_size
+        assert before == (span + page - 1) // page - (hot - remaining) and 0 <= after <= before
+        unaffected = before - remaining
+        assert unaffected == (len(contents) - unit) // page_size
+        print(f'Range [1 MiB, 2 MiB): {hot} → {remaining} pages; {unaffected} outside still resident.')
+        # Rewarm once to keep the independent whole-file regression on the same starting state.
+        shell('cat ' + folder + '/file >/dev/null', root=True)
         fields = invoke('evict', parent, item[1], item[3]).stdout.split()
         assert fields[0] == 'DONE'
         size, page, span, before, after = map(int, fields[1:])
@@ -73,9 +94,11 @@ def main():
         assert digest == hashlib.sha256(contents).hexdigest()
         assert shell('stat -c %s ' + folder + '/file', root=True).stdout.strip() == str(size)
         assert invoke('evict', parent, 'link'.encode().hex(), item[3], check=False).returncode
+        assert invoke('evict-range', parent, 'link'.encode().hex(), item[3], '0', str(unit), check=False).returncode
         assert invoke('list', parent + '/2e2e', '-', check=False).returncode
         shell(f'cd {folder} && mv file original && cp {data}/bytes file', root=True)
         assert invoke('evict', parent, item[1], item[3], check=False).returncode
+        assert invoke('evict-range', parent, item[1], item[3], '0', str(unit), check=False).returncode
         shell(f'cd {folder}/pages && i=96; while [ "$i" -ge 1 ]; do touch "p$i"; i=$((i-1)); done'
               ' && ln -s p1 z-last-link', root=True)
         sub = parent + '/' + 'pages'.encode().hex()

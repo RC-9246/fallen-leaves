@@ -70,7 +70,8 @@ public final class MainActivity extends Activity {
   private Button traceExport, traceMark;
   private TextView traceDetail;
   private String pendingTraceCsv;
-  private static final int CREATE_TRACE = 74;
+  private static final int CREATE_TRACE = 74, CREATE_HISTORY = 75;
+  private AlertDialog historyDialog;
   private boolean returnToRanking, rankByCache = true;
   private static final int ALERT_PERMISSION = 71;
   private boolean resumed;
@@ -110,7 +111,8 @@ public final class MainActivity extends Activity {
         pendingMonitor = new WatchConfig(
             config.getBoolean("threshold"), config.getInt("used"), config.getBoolean("interval"),
             config.getInt("minutes"), WatchService.Mode.fromPreference(config.getString("mode")),
-            config.getBoolean("lowMemoryOnly"), config.getInt("localScopes"));
+            config.getBoolean("lowMemoryOnly"), config.getInt("localScopes"),
+            config.getBoolean(WatchConfig.PSI_ENABLED), config.getInt(WatchConfig.PSI_PERCENT, WatchConfig.DEFAULT_PSI_PERCENT));
       }
     }
     draw();
@@ -120,6 +122,8 @@ public final class MainActivity extends Activity {
       appearanceDialog = AppAppearance.show(this, state.getBundle("appearanceDraft"));
     } else if (state.getBoolean("extendedDialog")) {
       openExtended();
+    } else if (state.getBoolean("historyDialog")) {
+      openMemoryHistory();
     } else if (state.getBoolean("inspectionDialog")) {
       inspectionDialog = MemoryInspection.show(this);
     } else if (state.getBundle("watchEditor") != null) {
@@ -182,7 +186,7 @@ public final class MainActivity extends Activity {
   protected void onDestroy() {
     clearMonitorRequest();
     for (AlertDialog dialog : new AlertDialog[] {
-        watchDialog, manualDialog, appearanceDialog, extendedDialog, inspectionDialog}) {
+        watchDialog, manualDialog, appearanceDialog, extendedDialog, inspectionDialog, historyDialog}) {
       if (dialog != null && dialog.isShowing()) dialog.dismiss();
     }
     super.onDestroy();
@@ -199,6 +203,7 @@ public final class MainActivity extends Activity {
       AppAppearance form = appearanceDialog.findViewById(R.id.appearance_form);
       b.putBundle("appearanceDraft", form.snapshot());
     }
+    b.putBoolean("historyDialog", historyDialog != null && historyDialog.isShowing());
     b.putBoolean("extendedDialog", extendedDialog != null && extendedDialog.isShowing());
     b.putBoolean("inspectionDialog", inspectionDialog != null && inspectionDialog.isShowing());
     Bundle editor = WatchEditor.saveState(watchDialog);
@@ -217,6 +222,8 @@ public final class MainActivity extends Activity {
       config.putBoolean("interval", pendingMonitor.intervalEnabled);
       config.putInt("minutes", pendingMonitor.intervalMinutes);
       config.putBoolean("lowMemoryOnly", pendingMonitor.lowMemoryOnly);
+      config.putBoolean(WatchConfig.PSI_ENABLED, pendingMonitor.pressureEnabled);
+      config.putInt(WatchConfig.PSI_PERCENT, pendingMonitor.pressurePercent);
       config.putString("mode", pendingMonitor.mode.name());
       config.putInt("localScopes", pendingMonitor.localScopes);
       b.putBundle("pendingMonitor", config);
@@ -428,6 +435,7 @@ public final class MainActivity extends Activity {
     trend = new MemoryTrend(this, trendSamples);
     add(chart, trend);
     addTraceControls(chart);
+    rowAction(chart, "七天运存记录", "查看后台监控期间每天的可用运存范围，或导出样本。", v -> openMemoryHistory());
     add(body, chart);
     gap(body, 12);
     LinearLayout extras = card(R.color.leaf_surface);
@@ -476,6 +484,53 @@ public final class MainActivity extends Activity {
       extendedDialog = new ExtendedReclaimPanel(this).show();
       extendedDialog.setOnDismissListener(d -> updateSelection());
     }
+  }
+
+  private void openMemoryHistory() {
+    if (historyDialog != null && historyDialog.isShowing()) return;
+    LinearLayout content = new LinearLayout(this);
+    content.setOrientation(LinearLayout.VERTICAL);
+    content.setPadding(dp(20), dp(8), dp(20), dp(8));
+    Switch enabled = new Switch(this);
+    enabled.setText("记录后台监控的运存样本");
+    enabled.setMinHeight(dp(48));
+    enabled.setChecked(LongMemoryLog.enabled(this));
+    enabled.setOnCheckedChangeListener((v, on) -> LongMemoryLog.setEnabled(this, on));
+    content.addView(enabled);
+    content.addView(text("只在自动监控运行时采集，每 15 分钟最多一条。休眠期间可能留有空档。最多保留最近七天的 672 个时段。", 14, R.color.leaf_secondary, false));
+    TextView results = text("读取中…", 15, R.color.leaf_text, false);
+    results.setTextIsSelectable(true);
+    content.addView(results);
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(content);
+    historyDialog = new AlertDialog.Builder(this).setTitle("七天运存记录").setView(scroll)
+        .setPositiveButton("关闭", null).setNeutralButton("导出 CSV", null)
+        .setNegativeButton("清空记录", null).show();
+    AlertDialog dialog = historyDialog;
+    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+      Intent doc = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+          .setType("text/csv").putExtra(Intent.EXTRA_TITLE, "fallen-leaves-week-" + System.currentTimeMillis() + ".csv");
+      try { startActivityForResult(doc, CREATE_HISTORY); }
+      catch (android.content.ActivityNotFoundException | SecurityException unavailable) { toast("系统没有可用的文档保存入口"); }
+    });
+    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v ->
+        new AlertDialog.Builder(this).setMessage("清空本机的七天运存记录？记录开关会保留当前设置。")
+            .setNegativeButton("取消", null).setPositiveButton("清空", (d, n) ->
+                loadMemoryHistory(dialog, results, true)).show());
+    loadMemoryHistory(dialog, results, false);
+  }
+
+  private void loadMemoryHistory(AlertDialog dialog, TextView results, boolean clear) {
+    Context c = getApplicationContext();
+    JOBS.execute(() -> {
+      String summary;
+      try {
+        if (clear) LongMemoryLog.clear(c);
+        summary = LongMemoryLog.read(c, false);
+      } catch (RuntimeException error) { summary = "无法访问本机运存记录。"; }
+      String message = summary;
+      handler.post(() -> { if (dialog.isShowing()) results.setText(message); });
+    });
   }
 
   private void addTraceControls(LinearLayout chart) {
@@ -530,11 +585,14 @@ public final class MainActivity extends Activity {
 
   @Override protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
-    if (request != CREATE_TRACE) return;
-    String csv = pendingTraceCsv;
-    pendingTraceCsv = null;
-    updateTraceControls();
-    if (result != RESULT_OK || csv == null) return;
+    boolean weekly = request == CREATE_HISTORY;
+    if (!weekly && request != CREATE_TRACE) return;
+    String csv = weekly ? null : pendingTraceCsv;
+    if (!weekly) {
+      pendingTraceCsv = null;
+      updateTraceControls();
+    }
+    if (result != RESULT_OK || (!weekly && csv == null)) return;
     android.net.Uri uri = data == null ? null : data.getData();
     Context app = getApplicationContext();
     if (uri == null || !android.content.ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())
@@ -546,7 +604,7 @@ public final class MainActivity extends Activity {
     new Thread(() -> {
       String resultText;
       try {
-        MemoryTrace.write(app.getContentResolver(), uri, csv);
+        MemoryTrace.write(app.getContentResolver(), uri, weekly ? LongMemoryLog.read(app, true) : csv);
         resultText = "运存轨迹已导出";
       } catch (java.io.IOException | RuntimeException unavailable) {
         resultText = "文档写入未完成，请另选位置重试";
@@ -712,7 +770,7 @@ public final class MainActivity extends Activity {
       case ALERT_ONLY: status = "仅提醒 · 运行中"; break;
       case LOCAL_RECLAIM: status = "自动回收落叶自身 · 运行中"; break;
       case ROOT_RECLAIM: status = "自动回收文件页 · 运行中"; break;
-      default: status = "已关闭 · 可设置占用阈值和定时间隔";
+      default: status = "已关闭 · 可设置占用、内存压力和定时间隔";
     }
     if (pendingMonitor != null) {
       if (!WatchService.isLatestRequest(monitorRequest)) clearMonitorRequest();

@@ -61,6 +61,7 @@ public final class WatchService extends Service {
   static final String SESSION = "watch_running_session";
   private static final String DEADLINE = "next_interval_elapsed";
   private static final String ARMED = "threshold_armed";
+  private static final String PSI_ARMED = "psi_armed";
   private static final String UI_STOP = "stop_from_ui";
   private static volatile long userRequest;
   private static boolean startPending;
@@ -134,6 +135,8 @@ public final class WatchService extends Service {
     }
     Intent request = new Intent(context, WatchService.class).setAction(ACTION_START)
         .putExtra(EXTRA_USED, config.usedPercent)
+        .putExtra(WatchConfig.PSI_ENABLED, config.pressureEnabled)
+        .putExtra(WatchConfig.PSI_PERCENT, config.pressurePercent)
         .putExtra(EXTRA_THRESHOLD_ENABLED, config.thresholdEnabled)
         .putExtra(EXTRA_INTERVAL, config.intervalMinutes)
         .putExtra(EXTRA_INTERVAL_ENABLED, config.intervalEnabled)
@@ -170,11 +173,13 @@ public final class WatchService extends Service {
         session.getBoolean("threshold_enabled", false), session.getInt("used_percent", -1),
         session.getBoolean("interval_enabled", false), session.getInt("interval_minutes", -1),
         Mode.valueOf(session.getString("action_mode", "")), session.getBoolean("low_memory_only", false),
-        session.getInt("local_scopes", 0));
+        session.getInt("local_scopes", 0), session.getBoolean(WatchConfig.PSI_ENABLED, false),
+        session.getInt(WatchConfig.PSI_PERCENT, WatchConfig.DEFAULT_PSI_PERCENT));
   }
 
   private void finishSession(int startId) {
     cancelSampling();
+    MonitorExitMarker.changed(this, Mode.OFF);
     clearSession(this);
     stopForeground(STOP_FOREGROUND_REMOVE);
     stopSelf(startId);
@@ -210,7 +215,8 @@ public final class WatchService extends Service {
           config = new WatchConfig(intent.getBooleanExtra(EXTRA_THRESHOLD_ENABLED, false),
               intent.getIntExtra(EXTRA_USED, -1), intent.getBooleanExtra(EXTRA_INTERVAL_ENABLED, false),
               intent.getIntExtra(EXTRA_INTERVAL, -1), mode, intent.getBooleanExtra(EXTRA_LOW_MEMORY_ONLY, false),
-              intent.getIntExtra("local_scopes", 0));
+              intent.getIntExtra("local_scopes", 0), intent.getBooleanExtra(WatchConfig.PSI_ENABLED, false),
+              intent.getIntExtra(WatchConfig.PSI_PERCENT, WatchConfig.DEFAULT_PSI_PERCENT));
         } else {
           int threshold = intent.getIntExtra(EXTRA_THRESHOLD, -1);
           if (!validThreshold(threshold)) throw new IllegalArgumentException("阈值无效");
@@ -237,15 +243,17 @@ public final class WatchService extends Service {
           Sampler next = new Sampler(config);
           sampler = next;
           if (intent == null) {
-            next.timing.resume(session.getLong(DEADLINE, -1L), session.getBoolean(ARMED, true));
+            next.timing.resume(session.getLong(DEADLINE, -1L), session.getBoolean(ARMED, true),
+                session.getBoolean(PSI_ARMED, true));
           } else if (!config.write(session.edit()).remove(WatchBootReceiver.SHUTDOWN_BOOT).putBoolean("running", true)
-              .putLong(DEADLINE, next.timing.intervalDeadline()).putBoolean(ARMED, true).commit()) {
+              .putLong(DEADLINE, next.timing.intervalDeadline()).putBoolean(ARMED, true).putBoolean(PSI_ARMED, true).commit()) {
             throw new IllegalStateException("无法保存本次运行的监控配置。");
           }
           next.scheduleNext(next.timing.delay(SystemClock.elapsedRealtime()));
         }
         activeMode = config.mode;
       }
+      MonitorExitMarker.changed(this, config.mode);
       if (fromBoot) History.add(this, "开机监控已恢复", "首次解锁后恢复关机前的监控，重新开始计时。");
       else if (intent != null) config.save(this);
       else History.add(this, "后台监控已恢复", "Android 重新创建了监控服务，继续本次配置。");
@@ -266,6 +274,7 @@ public final class WatchService extends Service {
   public void onDestroy() {
     unregisterReceiver(shutdown);
     cancelSampling();
+    MonitorExitMarker.changed(this, Mode.OFF);
     stopForeground(STOP_FOREGROUND_REMOVE);
     super.onDestroy();
   }
@@ -328,10 +337,11 @@ public final class WatchService extends Service {
   }
 
   private static String summary(WatchConfig config) {
-    String usage = "已用 ≥ " + config.usedPercent + "%";
-    String interval = "每 " + config.intervalMinutes + " 分钟";
-    if (config.thresholdEnabled && config.intervalEnabled) return usage + " 或 " + interval;
-    return config.thresholdEnabled ? usage : interval;
+    java.util.ArrayList<String> conditions = new java.util.ArrayList<>(3);
+    if (config.thresholdEnabled) conditions.add("已用 ≥ " + config.usedPercent + "%");
+    if (config.pressureEnabled) conditions.add("内存压力 ≥ " + config.pressurePercent + "%");
+    if (config.intervalEnabled) conditions.add("每 " + config.intervalMinutes + " 分钟");
+    return android.text.TextUtils.join(" 或 ", conditions);
   }
 
   private static boolean validThreshold(int threshold) {
@@ -347,12 +357,13 @@ public final class WatchService extends Service {
   private final class Sampler implements Runnable {
     private final WatchConfig config;
     private final WatchTiming timing;
+    private boolean reportedMissingPressure;
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
 
     Sampler(WatchConfig config) {
       this.config = config;
       timing = new WatchTiming(config.thresholdEnabled, config.usedPercent, config.intervalEnabled,
-          config.intervalMinutes, SystemClock.elapsedRealtime());
+          config.intervalMinutes, config.pressureEnabled, config.pressurePercent, SystemClock.elapsedRealtime());
     }
 
     private void scheduleNext(long delay) {
@@ -383,9 +394,12 @@ public final class WatchService extends Service {
       }
       long now = SystemClock.elapsedRealtime();
       double used = Double.NaN;
-      if (config.thresholdEnabled && timing.sampleDue(now)) {
+      double psi = Double.NaN;
+      MemStats stats = null;
+      if ((config.thresholdEnabled || config.pressureEnabled) && timing.sampleDue(now)) {
         try {
-          MemStats stats = MemStats.read(WatchService.this);
+          stats = MemStats.read(WatchService.this);
+          psi = stats.psiSome;
           if (stats.total > 0 && stats.available >= 0 && stats.available <= stats.total) {
             used = 100.0 * (stats.total - stats.available) / stats.total;
           }
@@ -393,21 +407,29 @@ public final class WatchService extends Service {
           Log.w(TAG, "Memory counters unavailable", error);
         }
       }
+      LongMemoryLog.observe(WatchService.this, now, stats);
+      if (config.pressureEnabled && timing.sampleDue(now) && !(psi >= 0) && !reportedMissingPressure) {
+        reportedMissingPressure = true;
+        History.add(WatchService.this, "内存压力读数不可用", "当前无法读取内核 PSI。本次采样跳过压力条件，其他触发条件继续检查。");
+      }
       boolean guarded = config.lowMemoryOnly && config.mode != Mode.ALERT_ONLY;
-      boolean checkDue = timing.intervalDue(now) || (config.thresholdEnabled && timing.sampleDue(now));
+      boolean checkDue = timing.intervalDue(now) || ((config.thresholdEnabled || config.pressureEnabled) && timing.sampleDue(now));
       boolean pressureAllows = !guarded || !checkDue || systemLowMemory();
       String key = config.mode == Mode.LOCAL_RECLAIM ? "last_local_attempt_elapsed_ms"
           : config.mode == Mode.ALERT_ONLY ? LAST_ALERT : LAST_ATTEMPT;
       boolean wasArmed = timing.isArmed();
+      boolean wasPressureArmed = timing.isPressureArmed();
       int reasons;
       synchronized (ATTEMPT_LOCK) {
         if (inactive()) return;
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         long previousDeadline = timing.intervalDeadline();
-        reasons = timing.tick(now, used, prefs.getLong(key, -1L), pressureAllows);
-        if (previousDeadline != timing.intervalDeadline() || wasArmed != timing.isArmed()) {
+        reasons = timing.tick(now, used, psi, prefs.getLong(key, -1L), pressureAllows);
+        if (previousDeadline != timing.intervalDeadline() || wasArmed != timing.isArmed()
+            || wasPressureArmed != timing.isPressureArmed()) {
           boolean saved = getSharedPreferences(SESSION, MODE_PRIVATE).edit()
-              .putLong(DEADLINE, timing.intervalDeadline()).putBoolean(ARMED, timing.isArmed()).commit();
+              .putLong(DEADLINE, timing.intervalDeadline()).putBoolean(ARMED, timing.isArmed())
+              .putBoolean(PSI_ARMED, timing.isPressureArmed()).commit();
           if (!saved) {
             main.post(() -> {
               if (sampler == this) stopForFailure("无法保存监控计时。");
@@ -415,26 +437,30 @@ public final class WatchService extends Service {
             return;
           }
         }
-        if ((reasons & WatchTiming.THRESHOLD) != 0 && !prefs.edit().putLong(key, now).commit()) {
-          reasons &= ~WatchTiming.THRESHOLD;
+        int thresholdBits = WatchTiming.THRESHOLD | WatchTiming.PRESSURE;
+        if ((reasons & thresholdBits) != 0 && !prefs.edit().putLong(key, now).commit()) {
+          reasons &= ~thresholdBits;
         }
       }
-      if (!wasArmed && timing.isArmed() && !config.intervalEnabled && config.mode == Mode.ALERT_ONLY) {
+      if ((!wasArmed || !wasPressureArmed) && timing.isArmed() && timing.isPressureArmed()
+          && !config.intervalEnabled && config.mode == Mode.ALERT_ONLY) {
         main.post(() -> {
           if (sampler == this) getSystemService(NotificationManager.class).cancel(ALERT_ID);
         });
       }
       if (reasons == 0 || inactive()) return;
-      String detail;
+      java.util.ArrayList<String> triggers = new java.util.ArrayList<>(3);
       if ((reasons & WatchTiming.THRESHOLD) != 0) {
-        detail = String.format(Locale.ROOT, "已用运存 %.1f%%，阈值 %d%%", used, config.usedPercent)
-            + ((reasons & WatchTiming.INTERVAL) != 0 ? "；定时间隔亦已到达" : "");
-      } else {
-        detail = "已到 " + config.intervalMinutes + " 分钟间隔";
+        triggers.add(String.format(Locale.ROOT, "已用运存 %.1f%%，阈值 %d%%", used, config.usedPercent));
       }
+      if ((reasons & WatchTiming.PRESSURE) != 0) {
+        triggers.add(String.format(Locale.ROOT, "连续 3 次内存压力达标，PSI some avg10 %.2f%%，阈值 %d%%", psi, config.pressurePercent));
+      }
+      if ((reasons & WatchTiming.INTERVAL) != 0) triggers.add("已到 " + config.intervalMinutes + " 分钟间隔");
+      String detail = android.text.TextUtils.join("；", triggers);
       if (config.mode == Mode.ALERT_ONLY) {
-        boolean low = (reasons & WatchTiming.THRESHOLD) != 0;
-        main.post(() -> postAlert(low, detail));
+        int alertReasons = reasons;
+        main.post(() -> postAlert(alertReasons, detail));
         return;
       }
       if (config.mode == Mode.LOCAL_RECLAIM) {
@@ -487,21 +513,25 @@ public final class WatchService extends Service {
       History.add(WatchService.this, "监控已停止", reason);
       beginUserRequest();
       cancelSampling();
+      MonitorExitMarker.changed(WatchService.this, Mode.OFF);
       clearSession(WatchService.this);
       stopForeground(STOP_FOREGROUND_REMOVE);
       stopSelf();
     }
 
-    private void postAlert(boolean low, String detail) {
+    private void postAlert(int reasons, String detail) {
       if (sampler != this) return;
       if (!notificationsEnabled(WatchService.this, config.mode)) {
         stopForBlockedNotifications();
         return;
       }
 
+      boolean pressure = (reasons & WatchTiming.PRESSURE) != 0;
+      boolean low = (reasons & WatchTiming.THRESHOLD) != 0;
+      String title = pressure ? "持续内存压力提醒" : low ? "可用内存偏低" : "定时内存提醒";
       Notification alert = notificationBuilder(ALERT_CHANNEL)
           .setSmallIcon(android.R.drawable.stat_notify_more)
-          .setContentTitle(low ? "可用内存偏低" : "定时内存提醒")
+          .setContentTitle(title)
           .setContentText(detail)
           .setContentIntent(openApp(false))
           .setAutoCancel(true)
@@ -512,7 +542,7 @@ public final class WatchService extends Service {
         stopForBlockedNotifications();
         return;
       }
-      History.add(WatchService.this, low ? "低运存提醒" : "定时内存提醒", detail);
+      History.add(WatchService.this, pressure ? "持续内存压力提醒" : low ? "低运存提醒" : "定时内存提醒", detail);
     }
 
     private boolean systemLowMemory() {

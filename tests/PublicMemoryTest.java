@@ -44,6 +44,21 @@ public final class PublicMemoryTest {
   }
 
   public static void main(String[] args) throws Exception {
+    java.text.DateFormat markerTime = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT);
+    markerTime.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+    for (WatchService.Mode mode : WatchService.Mode.values()) {
+      byte[] marker = MonitorExitMarker.encode(mode, 86400000L);
+      String label = MonitorExitMarker.describe(marker, markerTime);
+      if (marker.length != 13 || label == null || !label.endsWith("（1970-01-02）"))
+        throw new AssertionError("Invalid " + mode + " marker");
+    }
+    byte[] invalid = MonitorExitMarker.encode(WatchService.Mode.ALERT_ONLY, 1);
+    invalid[4] = 120;
+    if (MonitorExitMarker.describe(invalid, markerTime) != null
+        || MonitorExitMarker.describe(new byte[13], markerTime) != null
+        || MonitorExitMarker.describe(null, markerTime) != null
+        || MonitorExitMarker.describe(MonitorExitMarker.encode(WatchService.Mode.OFF, 0), markerTime) != null)
+      throw new AssertionError("Unrecognized monitor exit marker was displayed");
     PublicMemorySample start = new PublicMemorySample();
     start.elapsed = 1000;
     start.readCounters(new BufferedReader(new StringReader(

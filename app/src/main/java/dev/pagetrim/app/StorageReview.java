@@ -113,7 +113,7 @@ final class StorageReview {
     }
   }
 
-  private static boolean sameFile(StructStat first, StructStat next) {
+  static boolean sameFile(StructStat first, StructStat next) {
     if (first == null || next == null || first.st_dev != next.st_dev || first.st_ino != next.st_ino
         || first.st_size != next.st_size || first.st_mtime != next.st_mtime
         || first.st_ctime != next.st_ctime) return false;

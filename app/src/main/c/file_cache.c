@@ -11,7 +11,7 @@
 #include <sys/vfs.h>
 #include <unistd.h>
 
-enum operation { INSPECT = 0, EVICT = 1, SYNC_FILE = 2 };
+enum operation { INSPECT = 0, EVICT = 1, SYNC_FILE = 2, EVICT_RANGE = 3 };
 
 static jlongArray fail(JNIEnv *env, const char *detail, int err) {
     char message[320];
@@ -66,10 +66,7 @@ static int credible(const struct stat *st, const char *fdpath) {
 
 #include "file_cache_common.h"
 
-JNIEXPORT jlongArray JNICALL
-Java_dev_pagetrim_app_FilesScope_operate(JNIEnv *env, jclass unused, jint fd, jint mode) {
-    (void)unused;
-    if (mode < INSPECT || mode > SYNC_FILE) return fail(env, "未知的文件操作。", 0);
+static jlongArray access_file(JNIEnv *env, jint fd, jint mode, jlong requested, jlong length) {
     struct stat before, after;
     if (fstat(fd, &before) < 0) return fail(env, "无法核实文件身份。", errno);
     if (!S_ISREG(before.st_mode) || before.st_size < 0 || lseek(fd, 0, SEEK_CUR) < 0)
@@ -86,25 +83,45 @@ Java_dev_pagetrim_app_FilesScope_operate(JNIEnv *env, jclass unused, jint fd, ji
         return fail(env, "系统页大小无法核实。", 0);
     const off_t max_sample = LEAF_SAMPLE_LIMIT;
     size_t bytes = before.st_size < max_sample ? (size_t)before.st_size : (size_t)max_sample;
-    jlong result[] = { before.st_size, page_size, (jlong)bytes, -1, -1, 0, storage == 2 };
+    off_t start = 0;
+    if (mode == EVICT_RANGE && !leaf_page_range(before.st_size, requested, length, page_size, &start, &bytes))
+        return fail(env, "所选区间超出文件、超过 128 MiB 或未包含完整的系统页。", 0);
+    jlong result[] = { before.st_size, page_size, (jlong)bytes, -1, -1, 0, storage == 2, start };
     if (mode == SYNC_FILE) {
         int rc;
         do { rc = fsync(fd); } while (rc != 0 && errno == EINTR);
         if (rc != 0) return fail(env, "文件系统拒绝同步此文件。", errno);
     } else {
         if (storage == 1 && credible(&before, fdpath))
-            result[3] = leaf_sample(fd, bytes, (size_t)page_size);
-        if (mode == EVICT && before.st_size != 0) {
+            result[3] = leaf_sample(fd, start, bytes, (size_t)page_size);
+        if ((mode == EVICT || mode == EVICT_RANGE) && before.st_size != 0) {
             // len=0 advises through EOF. The kernel may skip busy/dirty pages.
-            int rc = posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+            if (fstat(fd, &after) != 0 || !leaf_same_stat(&before, &after))
+                return fail(env, "执行前文件已变化，请重新选择。", 0);
+            int rc = posix_fadvise(fd, start, mode == EVICT_RANGE ? (off_t)bytes : 0, POSIX_FADV_DONTNEED);
             if (rc) return fail(env, "文件系统拒绝文件缓存逐出建议。", rc);
-            if (result[3] >= 0) result[4] = leaf_sample(fd, bytes, (size_t)page_size);
+            if (result[3] >= 0) result[4] = leaf_sample(fd, start, bytes, (size_t)page_size);
         }
         if (fstat(fd, &after) != 0 || !leaf_same_stat(&before, &after)) result[5] = 1;
         else if (result[3] >= 0 && !credible(&after, fdpath)) result[3] = result[4] = -1;
     }
-    jlongArray output = (*env)->NewLongArray(env, sizeof(result) / sizeof(result[0]));
+    jsize count = mode == EVICT_RANGE ? 8 : 7;
+    jlongArray output = (*env)->NewLongArray(env, count);
     if (output) (*env)->SetLongArrayRegion(env, output, 0,
-        sizeof(result) / sizeof(result[0]), result);
+        count, result);
     return output;
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_dev_pagetrim_app_FilesScope_operate(JNIEnv *env, jclass unused, jint fd, jint mode) {
+    (void)unused;
+    if (mode < INSPECT || mode > SYNC_FILE) return fail(env, "未知的文件操作。", 0);
+    return access_file(env, fd, mode, 0, 0);
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_dev_pagetrim_app_FilesScope_operateRange(JNIEnv *env, jclass unused, jint fd,
+                                              jlong requested, jlong length) {
+    (void)unused;
+    return access_file(env, fd, EVICT_RANGE, requested, length);
 }

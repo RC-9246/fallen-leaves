@@ -15,7 +15,15 @@ with tempfile.TemporaryDirectory() as tmp:
     formatter.write_text("""package dev.pagetrim.app;
 class MainActivity { static String fmt(long bytes) { return String.valueOf(bytes); } }
 """)
+    service = work / "WatchService.java"
+    service.write_text("""package dev.pagetrim.app;
+class WatchService {
+  enum Mode { OFF, ALERT_ONLY, ROOT_RECLAIM, LOCAL_RECLAIM }
+  static Mode mode() { return Mode.OFF; }
+}
+""")
     subprocess.run(["javac", "-encoding", "UTF-8", "-cp", android, "-d", work, formatter,
+                    service, src/"MonitorExitMarker.java",
                     src/"MemStats.java", src/"MemoryTrace.java", src/"PublicMemorySample.java", src/"MemoryInspection.java",
                     tests/"PublicMemoryTest.java"], check=True)
     subprocess.run(["java", "-cp", os.pathsep.join(map(str, [work, android])),

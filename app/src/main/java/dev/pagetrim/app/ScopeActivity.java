@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -49,8 +50,10 @@ public final class ScopeActivity extends Activity {
   private enum Feature {
     INSPECT(Group.FILE, "查看文件驻留", "只读观察。同一文件最多统计开头 128 MiB；权限不足时标为未知。"),
     EVICT(Group.FILE, "逐出选中文件的缓存", "仅向内核建议逐出此文件的干净页，之后再读可能需要访问存储。"),
+    FILE_INTERVAL(Group.FILE, "逐出选中文件的指定区间", "选择一个本机文档，以 KiB 指定范围。仅向内核建议逐出其中完整的文件页，再次读取可能变慢。"),
     SYNC(Group.FILE, "单独写回选中文件", "需要文档写授权，仅同步已有数据，不截断文件。可能增加存储 I/O。"),
     ROOT_FILE(Group.FILE, "真实下载目录文件页 · Root", "从当前用户的真实 Download 目录重新选择普通文件，直接对该文件描述符核验和逐出。"),
+    ROOT_FILE_INTERVAL(Group.FILE, "逐出下载文件的指定区间 · Root", "在实际 Download 目录中选择文件与区间，核对后端身份，并测量该区间的驻留变化。"),
     RANGE_ANON(TargetReclaim.Mode.RANGE_ANON, "分段回收私有匿名页", "选择一个内核列出的私有匿名映射，分批尝试换出。"),
     RANGE_FILE(TargetReclaim.Mode.RANGE_FILE, "分段回收文件映射", "仅选择当前无脏页、匿名副本及交换页的可重读文件映射，每批重查。"),
     MARK_COLD(TargetReclaim.Mode.MARK_COLD, "标冷所选内存段", "通过支持的远程内存建议接口降低热度。标记本身可能释放零页。"),
@@ -272,7 +275,7 @@ public final class ScopeActivity extends Activity {
         body.addView(button("恢复待机分组", v -> restore(false)));
         body.addView(button("解除应用挂起", v -> restore(true)));
       }
-      for (Feature f : Feature.values()) if (f.group == group && !(rootless && f == Feature.ROOT_FILE)) row(f);
+      for (Feature f : Feature.values()) if (f.group == group && !(rootless && (f == Feature.ROOT_FILE || f == Feature.ROOT_FILE_INTERVAL))) row(f);
     }
     final int y = scrollY;
     scroll.post(() -> scroll.scrollTo(0, y));
@@ -396,7 +399,7 @@ public final class ScopeActivity extends Activity {
 
   private void begin(Feature f) {
     if (!enabled(f) || working) return;
-    if (f == Feature.ROOT_FILE) {
+    if (f == Feature.ROOT_FILE || f == Feature.ROOT_FILE_INTERVAL) {
       chooseRootFile(f, "");
       return;
     }
@@ -409,7 +412,7 @@ public final class ScopeActivity extends Activity {
         pending = f;
         startActivityForResult(
             f == Feature.SYNC ? FilesScope.syncIntent()
-                : FilesScope.pickIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), DOCUMENT);
+                : FilesScope.pickIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, f != Feature.FILE_INTERVAL), DOCUMENT);
       } catch (RuntimeException ex) {
         pending = null;
         message(f.title, "系统文件选择器不可用。");
@@ -465,15 +468,62 @@ public final class ScopeActivity extends Activity {
                   (d, i) -> {
                     RootFileCache.Entry entry = entries.get(i);
                     if (entry.directory) chooseRootFile(f, entry.child);
+                    else if (f == Feature.ROOT_FILE_INTERVAL)
+                      chooseFileRange(f, entry.displayPath(), entry.size,
+                          range -> record(f, () -> RootFileCache.evict(this, entry, range)));
                     else
                       confirm(
                           f,
                           entry.displayPath() + " · " + MainActivity.fmt(entry.size),
-                          () -> record(f, () -> RootFileCache.evict(this, entry)));
+                          () -> record(f, () -> RootFileCache.evict(this, entry, null)));
                   })
               .setNegativeButton("取消", null)
               .show();
         });
+  }
+
+  private EditText rangeInput(LinearLayout form, String label, String value) {
+    TextView caption = text(label, 15, false);
+    EditText edit = new EditText(this);
+    edit.setId(View.generateViewId());
+    caption.setLabelFor(edit.getId());
+    edit.setSingleLine(true);
+    edit.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+    edit.setText(value);
+    edit.setSelectAllOnFocus(true);
+    form.addView(caption);
+    form.addView(edit);
+    return edit;
+  }
+
+  private void chooseFileRange(Feature f, String name, long size, Done<FilePageRange> apply) {
+    if (!enabled(f)) return;
+    ScrollView pane = new ScrollView(this);
+    LinearLayout form = new LinearLayout(this);
+    form.setOrientation(LinearLayout.VERTICAL);
+    form.setPadding(dp(20), dp(8), dp(20), dp(8));
+    pane.addView(form);
+    form.addView(text(name + " · " + MainActivity.fmt(size), 16, true));
+    form.addView(text("以 0 为起点。单次最多 131072 KiB。到文件末尾为止，仅处理区间内完整的系统页。", 14, false));
+    EditText start = rangeInput(form, "起点（KiB）", "0");
+    EditText length = rangeInput(form, "长度（KiB）", Long.toString(Math.min(4096, Math.max(1, size / 1024))));
+    AlertDialog dialog = new AlertDialog.Builder(this).setTitle(f.title).setView(pane)
+        .setNegativeButton("取消", null).setPositiveButton("下一步", null).show();
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+      FilePageRange range;
+      try {
+        range = FilePageRange.fromKiB(start.getText().toString(), length.getText().toString());
+      } catch (NumberFormatException ex) {
+        length.setError("请输入有效的非负整数起点和 1–131072 KiB 的长度。");
+        return;
+      }
+      if (range.start >= size) {
+        start.setError("起点必须小于文件大小。");
+        return;
+      }
+      dialog.dismiss();
+      confirm(f, name + "\n" + range.requested(), () -> apply.accept(range));
+    });
   }
 
   private void review(Feature f) {
@@ -786,11 +836,18 @@ public final class ScopeActivity extends Activity {
         }
       }
       if (selection.isEmpty()) return;
-      if (selection.size() > MAX_DOCUMENTS || (f == Feature.SYNC && selection.size() != 1)) {
-        message(f.title, f == Feature.SYNC ? "写回一次请选择一个文件。" : "一次最多选择 32 个文件，请重新选择。");
+      boolean single = f == Feature.SYNC || f == Feature.FILE_INTERVAL;
+      if (selection.size() > MAX_DOCUMENTS || (single && selection.size() != 1)) {
+        message(f.title, single ? "这项操作一次请选择一个文件。" : "一次最多选择 32 个文件，请重新选择。");
         return;
       }
       List<Uri> files = new ArrayList<>(selection);
+      if (f == Feature.FILE_INTERVAL) {
+        work("核对所选文件", () -> FilesScope.previewRange(this, files.get(0)),
+            file -> chooseFileRange(f, file.name, file.stat.st_size,
+                range -> record(f, () -> FilesScope.runRange(this, file, range))));
+        return;
+      }
       Runnable run = () -> record(f, () -> runDocuments(f, files));
       if (f == Feature.INSPECT) run.run();
       else confirm(f, "系统文件选择器中选定的 " + files.size() + " 个文件", run);

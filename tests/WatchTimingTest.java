@@ -63,7 +63,7 @@ public final class WatchTimingTest {
     eq(0, guarded.tick(150_000, 95, 2*M, true));
     // An OS recreation keeps the already-scheduled deadline and coalesces missed intervals.
     WatchTiming restored = new WatchTiming(true, 90, true, 1, 215_000);
-    restored.resume(120_000, false);
+    restored.resume(120_000, false, true);
     eq(I, restored.tick(215_001, 95, -1));
     eq(240_000, restored.intervalDeadline());
     eq(0, restored.tick(215_002, 95, -1));
@@ -75,6 +75,42 @@ public final class WatchTimingTest {
     eq(0, reboot.tick(2*M, 100, 40*M));
     eq(0, reboot.tick(3*M, 100, 40*M));
     eq(T, reboot.tick(30*M, 100, 40*M));
+    pressureTriggers();
     System.out.println("Watch timing tests passed");
+  }
+
+  private static void pressureTriggers() {
+    int P = WatchTiming.PRESSURE;
+    long sample = WatchTiming.SAMPLE_MS;
+    WatchTiming exclusive = new WatchTiming(false, 90, false, 1, true, 10, 0);
+    eq(0, exclusive.tick(sample, 100, 10, -1, true));
+    eq(0, exclusive.tick(2*sample, 100, -1, -1, true)); // unavailable resets the series
+    eq(0, exclusive.tick(3*sample, 100, 10, -1, true));
+    eq(0, exclusive.tick(4*sample, 100, 15, -1, true));
+    eq(0, exclusive.tick(6*sample, 100, 15, -1, true)); // missed a sample, start again
+    eq(0, exclusive.tick(7*sample, 100, 15, -1, true));
+    eq(P, exclusive.tick(8*sample, Double.NaN, 10, -1, true));
+    eq(0, exclusive.tick(9*sample, 100, 5.01, -1, true));
+    eq(0, exclusive.isPressureArmed() ? 1 : 0);
+    eq(0, exclusive.tick(10*sample, 100, 5, -1, true)); // half threshold rearms
+    eq(1, exclusive.isPressureArmed() ? 1 : 0);
+    WatchTiming all = new WatchTiming(true, 90, true, 2, true, 10, 0);
+    eq(0, all.tick(sample, 100, 99, -1, false));
+    eq(0, all.tick(2*sample, 100, 99, -1, false));
+    eq(0, all.tick(3*sample, 100, 99, -1, false)); // low-memory guard
+    eq(I | P | T, all.tick(4*sample, 100, 99, -1, true)); // all three reasons, one action
+    WatchTiming restored = new WatchTiming(true, 90, false, 1, true, 10, 0);
+    restored.resume(-1, true, false);
+    eq(0, restored.tick(sample, 10, 50, -1, true));
+    eq(0, restored.tick(2*sample, 10, 50, -1, true));
+    eq(0, restored.tick(3*sample, 10, 50, -1, true)); // restarting does not duplicate an alert
+    eq(0, restored.tick(4*sample, 10, 0, -1, true));
+    eq(0, restored.tick(5*sample, 10, 10, sample, true));
+    eq(0, restored.tick(6*sample, 10, 10, sample, true));
+    eq(0, restored.tick(7*sample, 10, 10, sample, true)); // same mode's usage/PSI cooldown
+    long eligible = sample + WatchTiming.COOLDOWN_MS;
+    eq(0, restored.tick(eligible, 10, 10, sample, true));
+    eq(0, restored.tick(eligible + sample, 10, 10, sample, true));
+    eq(P, restored.tick(eligible + 2*sample, 10, 10, sample, true));
   }
 }

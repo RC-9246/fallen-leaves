@@ -19,7 +19,8 @@ import java.util.Map;
 final class PublicMemorySample {
   enum Section {
     SYSTEM("系统低内存状态", true), SWAP("交换与重大缺页", true), PRESSURE("内存等待时间", true),
-    EXITS("落叶的进程退出记录", true), SELF("落叶自身进程的内存占用", false),
+    EXITS("落叶的进程退出记录", true), MONITOR_EXITS("记录监控模式并复盘进程退出（Android 11 起）", false),
+    SELF("落叶自身进程的内存占用", false),
     ART("落叶的 Java 垃圾回收", false), RECLAIM("整机工作集与直接回收", false);
     final String label;
     final boolean defaultEnabled;

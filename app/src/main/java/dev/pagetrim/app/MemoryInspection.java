@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.EnumMap;
@@ -40,7 +41,7 @@ final class MemoryInspection {
 
   private MemoryInspection(Activity activity) {
     this.activity = activity;
-    preferences = activity.getSharedPreferences("public_memory_sections", Context.MODE_PRIVATE);
+    preferences = activity.getSharedPreferences(MonitorExitMarker.PREFS, Context.MODE_PRIVATE);
     ScrollView scroll = new ScrollView(activity);
     LinearLayout content = new LinearLayout(activity);
     content.setOrientation(LinearLayout.VERTICAL);
@@ -50,9 +51,15 @@ final class MemoryInspection {
     for (Section section : Section.values()) {
       Switch toggle = new Switch(activity);
       toggle.setText(section.label);
-      toggle.setChecked(preferences.getBoolean(section.name(), section.defaultEnabled));
+      toggle.setEnabled(supported(section));
+      toggle.setChecked(supported(section) && preferences.getBoolean(section.name(), section.defaultEnabled));
       content.addView(toggle);
       switches.put(section, toggle);
+      if (section == Section.MONITOR_EXITS && supported(section)) {
+        TextView note = new TextView(activity);
+        note.setText("系统可为落叶的退出记录保留最后一次监控模式和标记时间。关闭后停止写入，已有记录由系统管理。");
+        content.addView(note);
+      }
     }
     report = new TextView(activity);
     report.setPadding(0, inset, 0, 0);
@@ -72,10 +79,18 @@ final class MemoryInspection {
     for (Section section : Section.values()) {
       switches.get(section).setOnCheckedChangeListener((button, checked) -> {
         preferences.edit().putBoolean(section.name(), checked).apply();
+        if (section == Section.MONITOR_EXITS
+            && !MonitorExitMarker.publish(activity, checked ? WatchService.mode() : null))
+          Toast.makeText(activity, checked ? "系统暂未接受监控模式标记。" : "记录已关闭，系统暂未清除当前进程的旧标记。",
+              Toast.LENGTH_LONG).show();
         refresh(false);
       });
     }
     refresh(false);
+  }
+
+  private static boolean supported(Section section) {
+    return section != Section.MONITOR_EXITS || Build.VERSION.SDK_INT >= 30;
   }
 
   private void refresh(boolean markStart) {
@@ -96,7 +111,8 @@ final class MemoryInspection {
     Context context = activity.getApplicationContext();
     worker.execute(() -> {
       PublicMemorySample sample = PublicMemorySample.read(context, selected);
-      String exits = selected.contains(Section.EXITS) ? exitsReport(context) : "";
+      boolean monitorExits = selected.contains(Section.MONITOR_EXITS);
+      String exits = monitorExits || selected.contains(Section.EXITS) ? exitsReport(context, monitorExits) : "";
       activity.runOnUiThread(() -> {
         if (!dialog.isShowing() || activity.isFinishing() || activity.isDestroyed()) return;
         if (markStart && !sample.values.isEmpty()) sample.saveBaseline(context);
@@ -104,30 +120,32 @@ final class MemoryInspection {
         if (markStart) result = (sample.values.isEmpty() ? "本次未取得可比较的读数。" : "已设置比较起点。") + "\n" + result;
         if (!result.isEmpty() && !exits.isEmpty()) result += "\n\n";
         report.setText(result + exits);
-        for (Switch toggle : switches.values()) toggle.setEnabled(true);
+        for (Section section : switches.keySet()) switches.get(section).setEnabled(supported(section));
         mark.setEnabled(!sample.values.isEmpty());
         refresh.setEnabled(true);
       });
     });
   }
 
-  private static String exitsReport(Context context) {
+  private static String exitsReport(Context context, boolean monitorExits) {
     if (Build.VERSION.SDK_INT < 30) return "落叶的进程退出记录需要 Android 11 或以上。";
     try {
-      return Api30.readExits(context);
+      return Api30.readExits(context, monitorExits);
     } catch (RuntimeException unavailable) {
       return "系统暂未开放落叶的进程退出记录。";
     }
   }
 
   private static final class Api30 {
-    static String readExits(Context context) {
+    static String readExits(Context context, boolean monitorExits) {
       ActivityManager manager = context.getSystemService(ActivityManager.class);
       if (manager == null) return "系统进程服务暂不可用。";
-      List<ApplicationExitInfo> records = manager.getHistoricalProcessExitReasons(context.getPackageName(), 0, 5);
+      List<ApplicationExitInfo> records = manager.getHistoricalProcessExitReasons(context.getPackageName(), 0,
+          monitorExits ? 15 : 5);
       if (records == null || records.isEmpty()) return "系统没有留存落叶的进程退出记录。";
       DateFormat time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM);
       StringBuilder result = new StringBuilder("落叶最近的进程退出记录");
+      int lowMemory = 0;
       for (ApplicationExitInfo record : records) {
         result.append("\n").append(time.format(new Date(record.getTimestamp()))).append("　")
             .append(reason(record));
@@ -135,11 +153,35 @@ final class MemoryInspection {
         long pss = record.getPss();
         if (pss > 0 && pss <= Long.MAX_VALUE / 1024)
           result.append("（最近采样 PSS ").append(MainActivity.fmt(pss * 1024)).append("）");
+        if (monitorExits) {
+          if (record.getReason() == ApplicationExitInfo.REASON_LOW_MEMORY) lowMemory++;
+          long rss = record.getRss();
+          result.append("\n  ").append(record.getProcessName()).append(" · PID ").append(record.getPid())
+              .append(" · ").append(importance(record.getImportance()));
+          if (rss > 0 && rss <= Long.MAX_VALUE / 1024)
+            result.append(" · 最近采样 RSS ").append(MainActivity.fmt(rss * 1024));
+          String marker = MonitorExitMarker.describe(record.getProcessStateSummary(), time);
+          result.append("\n  最近监控标记　").append(marker == null ? "未提供" : marker);
+        }
       }
+      if (monitorExits) result.append("\n最近查询到 ").append(records.size()).append(" 条，其中系统明确标记低内存终止 ")
+          .append(lowMemory).append(" 条。监控模式与内存数值各有采集时点。");
       if (!ActivityManager.isLowMemoryKillReportSupported()) {
         result.append("\n这台设备不能单独标记所有低内存终止事件。");
       }
       return result.toString();
+    }
+
+    private static String importance(int value) {
+      switch (value) {
+        case ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND: return "前台进程";
+        case ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE: return "前台服务";
+        case ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE: return "可见进程";
+        case ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE: return "用户可感知";
+        case ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE: return "后台服务";
+        case ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED: return "缓存进程";
+        default: return "系统重要性 " + value;
+      }
     }
 
     private static String reason(ApplicationExitInfo record) {

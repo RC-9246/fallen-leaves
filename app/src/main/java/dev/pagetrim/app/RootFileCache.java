@@ -129,13 +129,14 @@ final class RootFileCache {
         + (parent.isEmpty() ? "-" : parent);
   }
 
-  static String evict(Context context, Entry entry) throws Exception {
+  static String evict(Context context, Entry entry, FilePageRange range) throws Exception {
     if (entry == null || entry.directory) throw new IOException("请重新选择一个普通文件。");
-    String raw =
-        Root.run(
-            command(context, "evict", entry.parent) + " " + entry.hex + " " + entry.identity, 60);
+    String command = command(context, range == null ? "evict" : "evict-range", entry.parent)
+        + " " + entry.hex + " " + entry.identity;
+    if (range != null) command += " " + range.start + " " + range.length;
+    String raw = Root.run(command, 60);
     String[] row = raw.split(" ");
-    if (row.length != 6 || !row[0].equals("DONE")) throw new IOException("没有收到完整的文件回收回执。");
+    if (row.length != (range == null ? 6 : 7) || !row[0].equals(range == null ? "DONE" : "RANGE")) throw new IOException("没有收到完整的文件回收回执。");
     try {
       long size = Long.parseLong(row[1]),
           page = Long.parseLong(row[2]),
@@ -150,12 +151,18 @@ final class RootFileCache {
           || before > (span + page - 1) / page
           || after > (span + page - 1) / page) throw new NumberFormatException();
       String headline = entry.displayPath() + " · " + MainActivity.fmt(size);
+      if (range != null) {
+        long actual = Long.parseLong(row[6]);
+        if (!range.contains(actual, span) || actual % page != 0 || span % page != 0
+            || actual > size - span) throw new NumberFormatException();
+        headline += "\n" + FilePageRange.effective(actual, span);
+      }
       if (size == 0) return headline + "\n空文件，无需逐出，驻留 0 页。";
-      String coverage = span == size ? "整个文件" : "仅开头 " + MainActivity.fmt(span);
+      String coverage = range != null ? "上述区间" : (span == size ? "整个文件" : "仅开头 " + MainActivity.fmt(span));
       if (after < 0) return headline + "\n已向磁盘后端文件提交逐出建议；文件或可读计数已变化，前后不可比较。";
       long delta = before - after;
       return headline
-          + "\n已向整个后端文件提交逐出建议。"
+          + (range != null ? "\n已向后端文件的上述区间提交逐出建议。" : "\n已向整个后端文件提交逐出建议。")
           + coverage
           + "的驻留页 "
           + before
