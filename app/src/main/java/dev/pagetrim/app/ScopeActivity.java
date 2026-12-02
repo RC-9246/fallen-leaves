@@ -62,6 +62,8 @@ public final class ScopeActivity extends Activity {
     F2FS_INODE(KernelScopes.Key.F2FS_INODE),
     EXT4_INODE(KernelScopes.Key.EXT4_INODE),
     ION_POOL(KernelScopes.Key.ION_POOL),
+    DMABUF_POOL(KernelScopes.Key.DMABUF_POOL),
+    DMABUF_DEFERRED(KernelScopes.Key.DMABUF_DEFERRED),
     BINDER_POOL(KernelScopes.Key.BINDER_POOL),
     KGSL_POOL(KernelScopes.Key.KGSL_POOL),
     GPU_PROCESS(KernelScopes.Key.GPU_PROCESS),

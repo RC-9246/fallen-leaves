@@ -1,5 +1,6 @@
 package dev.pagetrim.app;
 
+import android.os.Build;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -42,7 +43,7 @@ final class Root {
     reader.start();
     try {
       process.getOutputStream().close();
-      if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+      if (!awaitExit(process, timeoutSeconds)) {
         throw new IOException("操作超时，请核对 KernelSU 授权和操作记录。");
       }
       reader.join(2000);
@@ -57,7 +58,23 @@ final class Root {
       }
       return text;
     } finally {
-      process.destroyForcibly();
+      if (Build.VERSION.SDK_INT >= 26) process.destroyForcibly();
+      else process.destroy();
+    }
+  }
+
+  private static boolean awaitExit(Process process, int timeoutSeconds) throws InterruptedException {
+    if (Build.VERSION.SDK_INT >= 26) return process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+    for (;;) {
+      try {
+        process.exitValue();
+        return true;
+      } catch (IllegalThreadStateException running) {
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) return false;
+        TimeUnit.NANOSECONDS.sleep(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(50)));
+      }
     }
   }
 }

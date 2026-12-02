@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as tmp:
 class MainActivity { static String fmt(long bytes) { return String.valueOf(bytes); } }
 """)
     subprocess.run(["javac", "-encoding", "UTF-8", "-cp", android, "-d", work, formatter,
-                    src/"MemStats.java", src/"PublicMemorySample.java", src/"MemoryInspection.java",
+                    src/"MemStats.java", src/"MemoryTrace.java", src/"PublicMemorySample.java", src/"MemoryInspection.java",
                     tests/"PublicMemoryTest.java"], check=True)
     subprocess.run(["java", "-cp", os.pathsep.join(map(str, [work, android])),
                     "dev.pagetrim.app.PublicMemoryTest"], check=True)

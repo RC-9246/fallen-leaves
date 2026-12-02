@@ -13,8 +13,8 @@ import java.util.Locale;
 
 /** Shows the foreground samples collected by the memory page's existing refresh loop. */
 final class MemoryTrend extends LinearLayout {
-  private static final long INTERVAL = 1_000L;
-  private static final long WINDOW = 120_000L;
+  private static final long INTERVAL = MemoryTrace.INTERVAL_MS;
+  private static final long WINDOW = MemoryTrace.WINDOW_MS;
   private static final long MAX_GAP = 3 * INTERVAL;
   private static final int LIMIT = (int) (WINDOW / INTERVAL) + 1;
   private static final long MIB = 1L << 20;
@@ -33,6 +33,7 @@ final class MemoryTrend extends LinearLayout {
 
   /** Activity-retainable data. There are no listeners, Views, Contexts or scheduled tasks here. */
   static final class Samples {
+    final MemoryTrace trace = new MemoryTrace();
     private final ArrayDeque<Point> points = new ArrayDeque<>(LIMIT);
     private boolean interrupted;
 
@@ -81,6 +82,7 @@ final class MemoryTrend extends LinearLayout {
   void record(MemStats sample) {
     now = SystemClock.elapsedRealtime();
     samples.add(now, sample.available);
+    samples.trace.record(now, sample);
     refresh(sample.available < 0);
   }
 

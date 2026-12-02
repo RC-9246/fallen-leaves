@@ -6,9 +6,11 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -18,6 +20,7 @@ import android.os.StatFs;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.*;
 import java.text.DateFormat;
 import java.util.ArrayList;
@@ -34,6 +37,12 @@ import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
   private static final int MATCH = -1, WRAP = -2;
+  private static final View.AccessibilityDelegate BUTTON_ROLE = new View.AccessibilityDelegate() {
+    @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+      super.onInitializeAccessibilityNodeInfo(host, info);
+      info.setClassName(Button.class.getName());
+    }
+  };
   private static final String[] TABS = {"运存", "存储", "记录"};
   private static final AtomicBoolean ACTIVE = new AtomicBoolean();
   private static final ExecutorService JOBS = Executors.newSingleThreadExecutor();
@@ -58,6 +67,10 @@ public final class MainActivity extends Activity {
   private CheckBox skipFileConfirmation;
   private MemoryTrend.Samples trendSamples;
   private MemoryTrend trend;
+  private Button traceExport, traceMark;
+  private TextView traceDetail;
+  private String pendingTraceCsv;
+  private static final int CREATE_TRACE = 74;
   private boolean returnToRanking, rankByCache = true;
   private static final int ALERT_PERMISSION = 71;
   private boolean resumed;
@@ -86,6 +99,7 @@ public final class MainActivity extends Activity {
         ? (MemoryTrend.Samples) retained : new MemoryTrend.Samples();
     if (state != null) {
       tab = state.getInt("tab");
+      pendingTraceCsv = state.getString("pendingTraceCsv");
       rankByCache = state.getBoolean("rankByCache", true);
       returnToRanking = state.getBoolean("returnToRanking");
       Bundle config = state.getBundle("pendingMonitor");
@@ -159,6 +173,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onPause() {
     resumed = false;
+    trendSamples.trace.interrupt();
     handler.removeCallbacks(poll);
     super.onPause();
   }
@@ -177,6 +192,7 @@ public final class MainActivity extends Activity {
   protected void onSaveInstanceState(Bundle b) {
     super.onSaveInstanceState(b);
     b.putInt("tab", tab);
+    if (pendingTraceCsv != null) b.putString("pendingTraceCsv", pendingTraceCsv);
     b.putBoolean("rankByCache", rankByCache);
     b.putBoolean("returnToRanking", returnToRanking);
     if (appearanceDialog != null && appearanceDialog.isShowing()) {
@@ -274,6 +290,7 @@ public final class MainActivity extends Activity {
     pad(t, 12, 8);
     t.setMinHeight(dp(48));
     t.setBackground(new RippleDrawable(getColorStateList(R.color.leaf_ripple), shape(backgroundRes, 14, 0), null));
+    t.setAccessibilityDelegate(BUTTON_ROLE);
     t.setOnClickListener(cb);
     t.setFocusable(true);
     return t;
@@ -287,11 +304,6 @@ public final class MainActivity extends Activity {
   }
 
   private void draw() {
-    trend = null;
-    dashboard = null;
-    runSelection = null;
-    askBeforeReclaim = null;
-    monitorNote = null;
     LinearLayout screen = column();
     screen.setBackgroundColor(getColor(R.color.leaf_background));
     LinearLayout header = row();
@@ -344,14 +356,15 @@ public final class MainActivity extends Activity {
       scroll.addView(body);
     }
     screen.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
-    if (tab == 0) memoryPage();
-    else if (tab == 1) storagePage();
-    else historyPage();
-    gap(body, 14);
+    drawPage();
     line(screen);
     nav = row();
     nav.setBackgroundColor(getColor(R.color.leaf_surface));
     pad(nav, 12, 4);
+    int[] selected = {android.R.attr.state_selected};
+    int[] other = {};
+    ColorStateList tabLabels = new ColorStateList(new int[][] {selected, other},
+        new int[] {getColor(R.color.leaf_accent), getColor(R.color.leaf_secondary)});
     for (int i = 0; i < TABS.length; i++) {
       final int next = i;
       TextView n =
@@ -361,10 +374,19 @@ public final class MainActivity extends Activity {
               i == tab ? R.color.leaf_accent : R.color.leaf_secondary,
               v -> {
                 if (tab != next) {
+                  nav.getChildAt(tab).setSelected(false);
                   tab = next;
-                  draw();
+                  v.setSelected(true);
+                  drawPage();
+                  scroll.scrollTo(0, 0);
+                  update();
                 }
               });
+      StateListDrawable surface = new StateListDrawable();
+      surface.addState(selected, shape(R.color.leaf_soft, 14, 0));
+      surface.addState(other, shape(R.color.leaf_surface, 14, 0));
+      n.setBackground(new RippleDrawable(getColorStateList(R.color.leaf_ripple), surface, null));
+      n.setTextColor(tabLabels);
       n.setSelected(i == tab);
       flex(nav, n);
     }
@@ -373,9 +395,26 @@ public final class MainActivity extends Activity {
     update();
   }
 
+  private void drawPage() {
+    if (trend != null && tab != 0) trendSamples.trace.interrupt();
+    traceExport = traceMark = null;
+    trend = null;
+    dashboard = null;
+    runSelection = null;
+    askBeforeReclaim = null;
+    monitorNote = null;
+    body.removeAllViews();
+    if (tab == 0) memoryPage();
+    else if (tab == 1) storagePage();
+    else historyPage();
+    gap(body, 14);
+  }
+
   private void heading(String title) {
     gap(body, 8);
-    add(body, text(title, 27, R.color.leaf_text, true));
+    TextView heading = text(title, 27, R.color.leaf_text, true);
+    if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+    add(body, heading);
     gap(body, 13);
   }
 
@@ -388,6 +427,7 @@ public final class MainActivity extends Activity {
     add(chart, text("可用运存趋势", 18, R.color.leaf_text, true));
     trend = new MemoryTrend(this, trendSamples);
     add(chart, trend);
+    addTraceControls(chart);
     add(body, chart);
     gap(body, 12);
     LinearLayout extras = card(R.color.leaf_surface);
@@ -436,6 +476,84 @@ public final class MainActivity extends Activity {
       extendedDialog = new ExtendedReclaimPanel(this).show();
       extendedDialog.setOnDismissListener(d -> updateSelection());
     }
+  }
+
+  private void addTraceControls(LinearLayout chart) {
+    Switch toggle = new Switch(this);
+    toggle.setText("记录最近两分钟的前台运存");
+    toggle.setChecked(trendSamples.trace.recording);
+    chart.addView(toggle);
+    traceDetail = text("只在运存页记录，离开时留空档。停止后可导出，再次开启会新建记录。", 13, R.color.leaf_secondary, false);
+    chart.addView(traceDetail);
+    traceMark = new Button(this);
+    traceMark.setText("标记新阶段");
+    traceMark.setOnClickListener(v -> {
+      trendSamples.trace.mark();
+      toast("下一个样本将开始新阶段");
+    });
+    chart.addView(traceMark);
+    traceExport = new Button(this);
+    traceExport.setOnClickListener(v -> exportTrace());
+    chart.addView(traceExport);
+    toggle.setOnCheckedChangeListener((v, enabled) -> {
+      trendSamples.trace.setRecording(enabled, android.os.SystemClock.elapsedRealtime());
+      if (enabled && resumed) update();
+      else updateTraceControls();
+    });
+    updateTraceControls();
+  }
+
+  private void updateTraceControls() {
+    if (traceExport == null) return;
+    int count = trendSamples.trace.count(android.os.SystemClock.elapsedRealtime());
+    traceDetail.setVisibility(count > 0 || trendSamples.trace.recording ? View.VISIBLE : View.GONE);
+    traceMark.setVisibility(trendSamples.trace.recording ? View.VISIBLE : View.GONE);
+    traceExport.setVisibility(count > 0 || trendSamples.trace.recording ? View.VISIBLE : View.GONE);
+    traceExport.setEnabled(count > 0 && pendingTraceCsv == null);
+    String label = "导出 CSV（" + count + " 个样本）";
+    if (!label.contentEquals(traceExport.getText())) traceExport.setText(label);
+  }
+
+  private void exportTrace() {
+    pendingTraceCsv = trendSamples.trace.snapshot(android.os.SystemClock.elapsedRealtime());
+    if (pendingTraceCsv == null) return;
+    Intent select = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+        .setType("text/csv").putExtra(Intent.EXTRA_TITLE, "fallen-leaves-memory-" + System.currentTimeMillis() + ".csv");
+    try {
+      startActivityForResult(select, CREATE_TRACE);
+    } catch (android.content.ActivityNotFoundException | SecurityException error) {
+      pendingTraceCsv = null;
+      toast("系统没有可用的文档保存入口");
+    }
+    updateTraceControls();
+  }
+
+  @Override protected void onActivityResult(int request, int result, Intent data) {
+    super.onActivityResult(request, result, data);
+    if (request != CREATE_TRACE) return;
+    String csv = pendingTraceCsv;
+    pendingTraceCsv = null;
+    updateTraceControls();
+    if (result != RESULT_OK || csv == null) return;
+    android.net.Uri uri = data == null ? null : data.getData();
+    Context app = getApplicationContext();
+    if (uri == null || !android.content.ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())
+        || checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+        Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+      toast("未取得所选文档的写入授权");
+      return;
+    }
+    new Thread(() -> {
+      String resultText;
+      try {
+        MemoryTrace.write(app.getContentResolver(), uri, csv);
+        resultText = "运存轨迹已导出";
+      } catch (java.io.IOException | RuntimeException unavailable) {
+        resultText = "文档写入未完成，请另选位置重试";
+      }
+      String message = resultText;
+      new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, message, Toast.LENGTH_SHORT).show());
+    }, "fallen-trace-export").start();
   }
 
   private void updateSelection() {
@@ -546,9 +664,22 @@ public final class MainActivity extends Activity {
     TextView note = text(sub, 13, R.color.leaf_secondary, false);
     add(info, note);
     flex(r, info);
-    TextView arrow = text("›", 23, R.color.leaf_accent, false);
+    info.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    boolean rtl = getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+    TextView arrow = text(rtl ? "‹" : "›", 23, R.color.leaf_accent, false);
+    arrow.setTextDirection(View.TEXT_DIRECTION_LTR);
+    arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     pad(arrow, 6, 0);
     r.addView(arrow);
+    r.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+    r.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+      @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(host, info);
+        info.setClassName(Button.class.getName());
+        CharSequence detail = note.getText();
+        info.setContentDescription(detail.length() == 0 ? title : title + "，" + detail);
+      }
+    });
     r.setOnClickListener(op);
     r.setFocusable(true);
     r.setBackground(new RippleDrawable(getColorStateList(R.color.leaf_ripple), null, null));
@@ -572,7 +703,10 @@ public final class MainActivity extends Activity {
     if (tab != 0 || dashboard == null) return;
     MemStats m = MemStats.read(this);
     dashboard.update(m);
-    if (resumed && trend != null) trend.record(m);
+    if (resumed && trend != null) {
+      trend.record(m);
+      updateTraceControls();
+    }
     String status;
     switch (WatchService.mode()) {
       case ALERT_ONLY: status = "仅提醒 · 运行中"; break;
@@ -608,8 +742,10 @@ public final class MainActivity extends Activity {
     add(body, hero);
     gap(body, 12);
     LinearLayout c = card(R.color.leaf_surface);
-    rowAction(c, "应用占用排行", "按缓存或总占用排序，点选应用查看系统存储设置。", v -> showRanking());
-    line(c);
+    if (Build.VERSION.SDK_INT >= 26) {
+      rowAction(c, "应用占用排行", "按缓存或总占用排序，点选应用查看系统存储设置。", v -> showRanking());
+      line(c);
+    }
     rowAction(c, "授权目录清理", "查看所选本机目录，逐项选择过期的临时文件。", v -> startActivity(new Intent(this, StorageReviewActivity.class)));
     line(c);
     rowAction(c, "存储卷与空间管理", "查看各卷的容量和可用空间，打开系统空间管理。", v -> StorageVolumes.show(this));
@@ -782,12 +918,22 @@ public final class MainActivity extends Activity {
 
   private void notificationSettings() {
     new AlertDialog.Builder(this).setTitle("需要允许通知")
-        .setMessage("在系统设置中启用落叶的通知以及对应的监控与提醒频道，然后重新开启监控。")
+        .setMessage(Build.VERSION.SDK_INT >= 26 ? "在系统设置中启用落叶的通知以及对应的监控与提醒频道，然后重新开启监控。"
+            : "请在系统应用信息中启用落叶的通知，然后重新开启监控。")
         .setNegativeButton("取消", null)
         .setPositiveButton("通知设置", (d, w) -> {
+          if (Build.VERSION.SDK_INT >= 26) {
+            try {
+              startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                  .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+              return;
+            } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+              // A vendor build can expose only the per-app settings page.
+            }
+          }
           try {
-            startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.fromParts("package", getPackageName(), null)));
           } catch (RuntimeException e) { message("无法打开设置", reason(e)); }
         }).show();
   }
@@ -892,6 +1038,7 @@ public final class MainActivity extends Activity {
   }
 
   private void showRanking() {
+    if (Build.VERSION.SDK_INT < 26) { chooseApp(); return; }
     if (!StorageRanking.hasUsageAccess(this)) {
       new AlertDialog.Builder(this).setTitle("允许读取应用占用")
           .setMessage("在系统的“使用情况访问权限”中允许落叶读取应用占用。排行在本机计算。也可以直接按名称选择应用。")

@@ -29,6 +29,12 @@ public final class AppReviewActivity extends Activity {
   private Bundle pending;
   private boolean busy, visible, waitingForGrant, returningFromDetails;
 
+  private final rikka.shizuku.Shizuku.OnRequestPermissionResultListener shellPermission = (code, grant) -> {
+    if (code == AppShell.PERMISSION && !isFinishing() && !isDestroyed()) status.setText(
+        grant == android.content.pm.PackageManager.PERMISSION_GRANTED
+            ? "已获得 Shizuku 授权，请选择本次操作和应用。" : "Shizuku 授权被拒绝。");
+  };
+
   @Override protected void attachBaseContext(Context base) {
     super.attachBaseContext(base);
     AppAppearance.applyThemeOverride(this, base);
@@ -54,16 +60,24 @@ public final class AppReviewActivity extends Activity {
     title.setTextColor(getColor(R.color.leaf_text));
     title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
     body.addView(title);
-    control(AppReview.REVIEW, "使用与存储对照", "比较最近 90 天的应用使用记录和缓存占用。从系统应用信息返回后可查看缓存变化。",
-        "查看使用与缓存", true, this::review);
+    control(AppReview.REVIEW, "应用使用记录", Build.VERSION.SDK_INT < 26
+        ? "查看最近 90 天的应用使用记录。此系统可在应用信息中查看存储占用。"
+        : "比较最近 90 天的应用使用记录和缓存占用。从系统应用信息返回后可查看缓存变化。",
+        Build.VERSION.SDK_INT < 26 ? "查看使用记录" : "查看使用与缓存", true, this::review);
     boolean supported = Build.VERSION.SDK_INT < 34;
     control(AppReview.END, "请求结束所选应用后台进程", supported
         ? "Android 决定哪些后台进程可以结束。若有进程结束，下次使用可能冷启动。"
         : "Android 14 起，普通应用只能请求结束自己的后台进程。",
         "选择一个应用", supported, this::selectTarget);
+    boolean shellSupported = Build.VERSION.SDK_INT >= 26;
+    control(AppShell.MEMORY, "Shizuku · 读取所选应用运存", "Android 8 起，通过 Shizuku 的 ADB 授权，读取一个用户应用的主进程和私有进程内存快照。",
+        "选择应用读取运存", shellSupported, () -> chooseShell(AppShell.MEMORY));
+    control(AppShell.END, "Shizuku · 请求结束所选应用后台进程", "Android 8 起，仅手动执行。由系统判断哪些后台进程可结束，下次打开应用可能需要冷启动。",
+        "选择应用请求退出", shellSupported, () -> chooseShell(AppShell.END));
     status = new TextView(this);
     status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
     body.addView(status);
+    rikka.shizuku.Shizuku.addRequestPermissionResultListener(shellPermission);
     if (state != null) {
       pending = state.getBundle("pending");
       waitingForGrant = state.getBoolean("waiting");
@@ -116,6 +130,7 @@ public final class AppReviewActivity extends Activity {
   }
 
   @Override protected void onDestroy() {
+    rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shellPermission);
     worker.shutdownNow();
     super.onDestroy();
   }
@@ -183,7 +198,7 @@ public final class AppReviewActivity extends Activity {
     String[] titles = {"全部应用", "至少 7 天前使用", "至少 30 天前使用", "90 天内无记录"};
     int[] values = {0, 7, 30, -1};
     int selected = filter == 7 ? 1 : filter == 30 ? 2 : filter == -1 ? 3 : 0;
-    AlertDialog.Builder list = new AlertDialog.Builder(this).setTitle(titles[selected] + " · 按缓存大小")
+    AlertDialog.Builder list = new AlertDialog.Builder(this).setTitle(titles[selected] + (Build.VERSION.SDK_INT < 26 ? " · 按名称" : " · 按缓存大小"))
         .setNeutralButton("筛选", (d,w) -> new AlertDialog.Builder(this).setTitle("按上次使用时间筛选")
             .setItems(titles, (dlg,i) -> {
               if (StorageRanking.hasUsageAccess(this)) showRecords(all, values[i]);
@@ -207,6 +222,11 @@ public final class AppReviewActivity extends Activity {
   }
 
   private void openDetails(StorageRanking.Entry app) {
+    if (Build.VERSION.SDK_INT < 26) {
+      try { startActivity(StorageController.settingsIntent(this, app.pkg)); }
+      catch (RuntimeException unavailable) { status.setText("无法打开该应用的系统信息。"); }
+      return;
+    }
     task("正在记录当前缓存…", () -> {
       AppReview.requireReview(this);
       PackageInfo info = StorageController.checkedPackage(this, app.pkg);
@@ -216,7 +236,7 @@ public final class AppReviewActivity extends Activity {
       baseline.putInt("uid", info.applicationInfo.uid);
       baseline.putLong("installed", info.firstInstallTime);
       baseline.putLong("updated", info.lastUpdateTime);
-      try { baseline.putLong("bytes", StorageRanking.readStats(this, app.pkg).getCacheBytes()); }
+      try { baseline.putLong("bytes", StorageRanking.cacheBytes(this, app.pkg)); }
       catch (java.io.IOException ignored) { /* The system page still works without a reading. */ }
       return baseline;
     }, baseline -> {
@@ -245,7 +265,7 @@ public final class AppReviewActivity extends Activity {
       PackageInfo info = StorageController.checkedPackage(this, pkg);
       if (baseline.getInt("uid") != info.applicationInfo.uid || baseline.getLong("installed") != info.firstInstallTime
           || baseline.getLong("updated") != info.lastUpdateTime) throw new IllegalStateException("应用已更换或更新，请重新查询。");
-      long after = StorageRanking.readStats(this, pkg).getCacheBytes();
+      long after = StorageRanking.cacheBytes(this, pkg);
       String summary = baseline.getString("label") + " · " + pkg + "\n当前缓存 " + MainActivity.fmt(after);
       if (baseline.containsKey("bytes")) {
         long before = baseline.getLong("bytes");
@@ -256,6 +276,40 @@ public final class AppReviewActivity extends Activity {
       AppReview.requireReview(this);
       return summary;
     }, status::setText);
+  }
+
+  private void chooseShell(String scope) {
+    try {
+      AppShell.requireScope(this, scope);
+      if (!AppShell.authorize()) {
+        status.setText("等待 Shizuku 授权，授权后请再次选择应用。");
+        return;
+      }
+    } catch (RuntimeException | android.os.RemoteException unavailable) {
+      failure(unavailable);
+      return;
+    }
+    boolean memory = AppShell.MEMORY.equals(scope);
+    task("正在列出可选用户应用…", () -> AppReview.eligibleTargets(this), targets -> {
+      AppShell.requireScope(this, scope);
+      if (targets.isEmpty()) { status.setText("没有符合条件的用户应用。"); return; }
+      String[] names = new String[targets.size()];
+      for (int i = 0; i < names.length; i++) names[i] = targets.get(i).label + "\n" + targets.get(i).pkg;
+      new AlertDialog.Builder(this).setTitle(memory ? "选择应用读取运存" : "选择应用请求退出")
+          .setItems(names, (d,i) -> {
+            AppReview.Target target = targets.get(i);
+            new AlertDialog.Builder(this).setTitle(memory ? "读取这个应用的运存？" : "请求结束这个应用的后台进程？")
+                .setMessage(target.label + "\n" + target.pkg + (memory
+                    ? "\n只读取当前用户、同 UID 的最多八个进程，显示系统提供的内存统计。"
+                    : "\n系统可能结束它的后台进程。下次启动可能变慢，尚未保存的内存状态可能丢失。"))
+                .setPositiveButton(memory ? "读取" : "接受并请求", (dlg,w) -> task("正在等待系统…", () -> {
+                  String result = AppShell.run(this, target, scope);
+                  if (!memory) History.add(this, "Shizuku 后台退出请求", result);
+                  return result;
+                }, status::setText))
+                .setNegativeButton("取消", null).show();
+          }).setNegativeButton("取消", null).show();
+    });
   }
 
   private void selectTarget() {

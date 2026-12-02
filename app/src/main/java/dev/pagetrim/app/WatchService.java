@@ -7,8 +7,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
@@ -42,6 +44,7 @@ public final class WatchService extends Service {
   private static final String TAG = "PageTrimWatch";
   private static final String ACTION_START = "dev.pagetrim.app.watch.START";
   private static final String ACTION_STOP = "dev.pagetrim.app.watch.STOP";
+  static final String ACTION_BOOT_RESUME = "dev.pagetrim.app.watch.BOOT_RESUME";
   private static final String EXTRA_THRESHOLD = "threshold";
   private static final String EXTRA_USED = "used_percent";
   private static final String EXTRA_THRESHOLD_ENABLED = "threshold_enabled";
@@ -55,7 +58,7 @@ public final class WatchService extends Service {
   private static final int NOTIFICATION_ID = 104;
 
   private static final String PREFS = "memory_watch";
-  private static final String SESSION = "watch_running_session";
+  static final String SESSION = "watch_running_session";
   private static final String DEADLINE = "next_interval_elapsed";
   private static final String ARMED = "threshold_armed";
   private static final String UI_STOP = "stop_from_ui";
@@ -69,6 +72,18 @@ public final class WatchService extends Service {
   private static volatile Mode activeMode = Mode.OFF;
   private final Handler main = new Handler(Looper.getMainLooper());
   private volatile Sampler sampler;
+  private final BroadcastReceiver shutdown = new BroadcastReceiver() {
+    @Override public void onReceive(Context context, Intent intent) {
+      if (Intent.ACTION_SHUTDOWN.equals(intent.getAction())) WatchBootReceiver.markShutdown(context);
+    }
+  };
+
+  @Override public void onCreate() {
+    super.onCreate();
+    IntentFilter filter = new IntentFilter(Intent.ACTION_SHUTDOWN);
+    if (Build.VERSION.SDK_INT >= 33) registerReceiver(shutdown, filter, Context.RECEIVER_NOT_EXPORTED);
+    else registerReceiver(shutdown, filter);
+  }
 
 
   // All user commands originate on the main thread. Workers only compare the request id.
@@ -90,6 +105,7 @@ public final class WatchService extends Service {
             != PackageManager.PERMISSION_GRANTED) return false;
     NotificationManager manager = context.getSystemService(NotificationManager.class);
     if (manager == null || !manager.areNotificationsEnabled()) return false;
+    if (Build.VERSION.SDK_INT < 26) return true;
     return channelEnabled(manager, CHANNEL)
         && (mode != Mode.ALERT_ONLY || channelEnabled(manager, ALERT_CHANNEL));
   }
@@ -124,7 +140,8 @@ public final class WatchService extends Service {
         .putExtra("local_scopes", config.localScopes)
         .putExtra(EXTRA_LOW_MEMORY_ONLY, config.lowMemoryOnly)
         .putExtra(EXTRA_MODE, config.mode.name());
-    context.startForegroundService(request);
+    if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(request);
+    else context.startService(request);
     startPending = true;
   }
 
@@ -146,7 +163,7 @@ public final class WatchService extends Service {
     }
   }
 
-  private WatchConfig restoredConfig(SharedPreferences session) {
+  static WatchConfig restoredConfig(SharedPreferences session) {
     if (!session.getBoolean("running", false)) return null;
     // Never derive permission to restart from editable preferences or last-used root settings.
     return new WatchConfig(
@@ -175,7 +192,13 @@ public final class WatchService extends Service {
     try {
       SharedPreferences session = getSharedPreferences(SESSION, MODE_PRIVATE);
       WatchConfig config;
-      if (intent == null) {
+      boolean fromBoot = ACTION_BOOT_RESUME.equals(action);
+      if (fromBoot && !WatchBootReceiver.shouldResume(this)) {
+        if (isRunning()) return START_STICKY;
+        stopSelf(startId);
+        return START_NOT_STICKY;
+      }
+      if (intent == null || fromBoot) {
         config = restoredConfig(session);
         if (config == null) {
           finishSession(startId);
@@ -208,11 +231,14 @@ public final class WatchService extends Service {
       synchronized (ATTEMPT_LOCK) {
         if (sampler == null || !sampler.config.sameSettings(config)) {
           cancelSampling();
+          if (fromBoot && !getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+              .remove(LAST_ATTEMPT).remove(LAST_ALERT).remove("last_local_attempt_elapsed_ms").commit())
+            throw new IllegalStateException("本次启动的监控计时无法重置。");
           Sampler next = new Sampler(config);
           sampler = next;
           if (intent == null) {
             next.timing.resume(session.getLong(DEADLINE, -1L), session.getBoolean(ARMED, true));
-          } else if (!config.write(session.edit()).putBoolean("running", true)
+          } else if (!config.write(session.edit()).remove(WatchBootReceiver.SHUTDOWN_BOOT).putBoolean("running", true)
               .putLong(DEADLINE, next.timing.intervalDeadline()).putBoolean(ARMED, true).commit()) {
             throw new IllegalStateException("无法保存本次运行的监控配置。");
           }
@@ -220,7 +246,8 @@ public final class WatchService extends Service {
         }
         activeMode = config.mode;
       }
-      if (intent != null) config.save(this);
+      if (fromBoot) History.add(this, "开机监控已恢复", "首次解锁后恢复关机前的监控，重新开始计时。");
+      else if (intent != null) config.save(this);
       else History.add(this, "后台监控已恢复", "Android 重新创建了监控服务，继续本次配置。");
       return START_STICKY;
     } catch (RuntimeException failure) {
@@ -237,6 +264,7 @@ public final class WatchService extends Service {
 
   @Override
   public void onDestroy() {
+    unregisterReceiver(shutdown);
     cancelSampling();
     stopForeground(STOP_FOREGROUND_REMOVE);
     super.onDestroy();
@@ -253,11 +281,13 @@ public final class WatchService extends Service {
   private Notification createNotification(WatchConfig config) {
     Mode mode = config.mode;
     NotificationManager manager = getSystemService(NotificationManager.class);
-    manager.createNotificationChannel(
-        new NotificationChannel(CHANNEL, "内存监控", NotificationManager.IMPORTANCE_LOW));
-    if (mode == Mode.ALERT_ONLY) {
+    if (Build.VERSION.SDK_INT >= 26) {
       manager.createNotificationChannel(
-          new NotificationChannel(ALERT_CHANNEL, "低运存提醒", NotificationManager.IMPORTANCE_DEFAULT));
+          new NotificationChannel(CHANNEL, "内存监控", NotificationManager.IMPORTANCE_LOW));
+      if (mode == Mode.ALERT_ONLY) {
+        manager.createNotificationChannel(
+            new NotificationChannel(ALERT_CHANNEL, "低运存提醒", NotificationManager.IMPORTANCE_DEFAULT));
+      }
     }
     Intent stop = new Intent(this, WatchService.class).setAction(ACTION_STOP);
     PendingIntent stopAction =
@@ -268,7 +298,7 @@ public final class WatchService extends Service {
     if (mode == Mode.ROOT_RECLAIM) operation = config.lowMemoryOnly
         ? " · 系统低内存时回收文件页" : " · 仅回收文件页缓存";
     Notification.Builder builder =
-        new Notification.Builder(this, CHANNEL)
+        notificationBuilder(CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle(getString(R.string.app_name) + " 正在监控可用内存")
             .setContentText(summary(config) + operation)
@@ -281,6 +311,12 @@ public final class WatchService extends Service {
       builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
     }
     return builder.build();
+  }
+
+  private Notification.Builder notificationBuilder(String channel) {
+    if (Build.VERSION.SDK_INT >= 26) return new Notification.Builder(this, channel);
+    return new Notification.Builder(this).setPriority(CHANNEL.equals(channel)
+        ? Notification.PRIORITY_LOW : Notification.PRIORITY_DEFAULT);
   }
 
   private PendingIntent openApp(boolean configure) {
@@ -302,7 +338,7 @@ public final class WatchService extends Service {
     return threshold == 5 || threshold == 8 || threshold == 10;
   }
 
-  private static String errorDetail(Exception error) {
+  static String errorDetail(Exception error) {
     String message = error.getMessage();
     if (message == null || message.trim().isEmpty()) return error.getClass().getSimpleName();
     return message.length() > 160 ? message.substring(0, 160) : message;
@@ -463,7 +499,7 @@ public final class WatchService extends Service {
         return;
       }
 
-      Notification alert = new Notification.Builder(WatchService.this, ALERT_CHANNEL)
+      Notification alert = notificationBuilder(ALERT_CHANNEL)
           .setSmallIcon(android.R.drawable.stat_notify_more)
           .setContentTitle(low ? "可用内存偏低" : "定时内存提醒")
           .setContentText(detail)

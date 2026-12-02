@@ -73,6 +73,40 @@ with tempfile.TemporaryDirectory() as temp:
     call("BINDER_POOL",run=True,want="DONE")
     assert binder.read_text()=="0 0 8\n"
 
+    pool_total = put("/sys/kernel/dma_heap/total_pools_kb", "12800\n")
+    lookalike = put("/sys/kernel/debug/shrinker/vendor-dmabuf-page-pool-shrinker-5/scan", "untouched")
+    put("/sys/kernel/debug/shrinker/vendor-dmabuf-page-pool-shrinker-5/count", "0 128\n")
+    assert "12800 KiB" in call("DMABUF_POOL", run=True, want="INFO")
+    assert lookalike.read_text() == "untouched"
+    paths = {}
+    for key, driver in [("DMABUF_POOL", "dmabuf-page-pool-shrinker"),
+                        ("DMABUF_DEFERRED", "dmabuf-deferred-free-shrinker")]:
+        base = "/sys/kernel/debug/shrinker/" + driver + "-10/"
+        scan = put(base + "scan", "untouched")
+        count = put(base + "count", "")
+        paths[key] = scan
+        assert "0 B" in call(key, run=True, want="DONE")
+        assert scan.read_text() == "untouched"
+        for invalid in ["0 unknown\n", "0 12\n0 34\n", "12 900\n", "0 88 ?\n"]:
+            count.write_text(invalid)
+            call(key, run=True, want="INFO")
+            assert scan.read_text() == "untouched"
+        count.write_text("0 4294967300\n")
+        call(key, want="READY")
+        assert scan.read_text() == "untouched"
+        for page_size in (4096, 16384, 65536):
+            limit = 1048576 // page_size
+            out = call(key, page=page_size, run=True, want="DONE")
+            assert f"扫描 {limit} 个基础页" in out and scan.read_text() == f"0 0 {limit}\n"
+        count.write_text("0 2\n")
+        out = call(key, run=True, want="DONE")
+        assert scan.read_text() == "0 0 2\n" and "2 → 2" in out
+        assert ("12800 → 12800 KiB" in out) == (key == "DMABUF_POOL")
+        scan.write_text("untouched")
+    call("DMABUF_DEFERRED", run=True, want="DONE")
+    assert paths["DMABUF_POOL"].read_text() == "untouched"
+    assert paths["DMABUF_DEFERRED"].read_text() == "0 0 2\n" and pool_total.read_text() == "12800\n"
+
     lru = put("/sys/kernel/debug/lru_gen","memcg 3 /\nnode 0\n1 1000 0 2000\n2 200 3 20\n3 100 2 50\n")
     put("/sys/kernel/mm/lru_gen/enabled","0x0007\n")
     call("MGLRU",run=True,want="DONE")
@@ -198,4 +232,4 @@ with tempfile.TemporaryDirectory() as temp:
     call("MEMCG", run=True, prelude=cohort, want="DONE")
     assert request.read_text() == "1048576\n"
 
-print("Kernel scope fixtures passed: SLUB, ION, Binder, MGLRU, zRAM limits, KSM restore and exclusive memcg.")
+print("Kernel scope fixtures passed: SLUB, ION, DMA-BUF pools and deferred free, Binder, MGLRU, zRAM limits, KSM restore and exclusive memcg.")

@@ -141,8 +141,20 @@ public final class WatchEditor {
       TextView background = new TextView(activity);
       background.setPadding(0, pad / 2, 0, 0);
       background.setText("监控开启后会显示常驻通知。切到其他应用、锁屏或划走落叶时，监控可继续，休眠可能推迟检查。"
-          + "系统回收进程后可尝试恢复监控。手动停止或手机重启后，需要重新开启。");
+          + "正常重启后的恢复可在下方单独开启。突然断电后请手动启动监控。");
       addView(background);
+      Switch resumeBoot = new Switch(activity);
+      resumeBoot.setText("首次解锁后恢复正常关机前还在运行的监控（立即生效）");
+      resumeBoot.setChecked(WatchBootReceiver.enabled(activity));
+      resumeBoot.setOnCheckedChangeListener((button, enabled) -> {
+        try {
+          WatchBootReceiver.setEnabled(activity, enabled);
+        } catch (SecurityException | IllegalStateException blocked) {
+          button.setChecked(WatchBootReceiver.enabled(activity));
+          showError("系统限制了开机监控设置。请检查设备的后台运行策略。");
+        }
+      });
+      addView(resumeBoot);
       Button battery = new Button(activity) {
         @Override public void onWindowFocusChanged(boolean focused) {
           super.onWindowFocusChanged(focused);

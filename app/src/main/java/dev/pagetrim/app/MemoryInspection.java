@@ -50,7 +50,7 @@ final class MemoryInspection {
     for (Section section : Section.values()) {
       Switch toggle = new Switch(activity);
       toggle.setText(section.label);
-      toggle.setChecked(preferences.getBoolean(section.name(), true));
+      toggle.setChecked(preferences.getBoolean(section.name(), section.defaultEnabled));
       content.addView(toggle);
       switches.put(section, toggle);
     }

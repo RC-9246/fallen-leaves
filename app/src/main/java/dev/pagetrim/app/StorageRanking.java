@@ -27,19 +27,14 @@ public final class StorageRanking {
     public final boolean available;
     public final long appBytes, dataBytes, cacheBytes, totalBytes;
 
-    private Entry(StorageController.Entry app, StorageStats stats) {
+    private Entry(StorageController.Entry app, long code, long dataIncludingCache, long cache) {
       pkg = app.pkg;
       label = app.label;
-      available = stats != null;
-      if (available) {
-        appBytes = stats.getAppBytes();
-        cacheBytes = stats.getCacheBytes();
-        // Android includes cache in the data counter.
-        dataBytes = Math.max(0L, stats.getDataBytes() - cacheBytes);
-        totalBytes = appBytes + stats.getDataBytes();
-      } else {
-        appBytes = dataBytes = cacheBytes = totalBytes = -1;
-      }
+      available = code >= 0 && dataIncludingCache >= 0 && cache >= 0;
+      appBytes = code;
+      cacheBytes = cache;
+      dataBytes = available ? Math.max(0L, dataIncludingCache - cache) : -1;
+      totalBytes = available ? code + dataIncludingCache : -1;
     }
   }
 
@@ -77,28 +72,46 @@ public final class StorageRanking {
     }
   }
 
-  static StorageStats readStats(Context ctx, String pkg) throws IOException, PackageManager.NameNotFoundException {
-    StorageStatsManager service = ctx.getSystemService(StorageStatsManager.class);
-    if (service == null) throw new IOException("系统未提供存储统计");
-    ApplicationInfo info = ctx.getPackageManager().getApplicationInfo(pkg, 0);
-    UUID volume = info.storageUuid != null ? info.storageUuid : StorageManager.UUID_DEFAULT;
-    return service.queryStatsForPackage(volume, pkg, Process.myUserHandle());
+  // Keep StorageStats signatures in a class loaded only on Android 8 and later.
+  private static final class Oreo {
+    private static StorageStats readStats(Context ctx, String pkg) throws IOException, PackageManager.NameNotFoundException {
+      StorageStatsManager service = ctx.getSystemService(StorageStatsManager.class);
+      if (service == null) throw new IOException("系统未提供存储统计");
+      ApplicationInfo info = ctx.getPackageManager().getApplicationInfo(pkg, 0);
+      UUID volume = info.storageUuid != null ? info.storageUuid : StorageManager.UUID_DEFAULT;
+      return service.queryStatsForPackage(volume, pkg, Process.myUserHandle());
+    }
+
+    static Entry read(Context context, StorageController.Entry app)
+        throws IOException, PackageManager.NameNotFoundException {
+      StorageStats stats = readStats(context, app.pkg);
+      return new Entry(app, stats.getAppBytes(), stats.getDataBytes(), stats.getCacheBytes());
+    }
+
+    static long cacheBytes(Context context, String pkg) throws IOException, PackageManager.NameNotFoundException {
+      return readStats(context, pkg).getCacheBytes();
+    }
+  }
+
+  static long cacheBytes(Context context, String pkg) throws IOException, PackageManager.NameNotFoundException {
+    if (Build.VERSION.SDK_INT < 26) throw new IOException("逐应用缓存统计需要 Android 8.0 或更高版本。");
+    return Oreo.cacheBytes(context, pkg);
   }
 
   /** Call on a worker thread. Figures describe each app on its installation volume. */
   public static List<Entry> list(Context ctx) {
-    boolean allowed = hasUsageAccess(ctx);
+    boolean allowed = Build.VERSION.SDK_INT >= 26 && hasUsageAccess(ctx);
     List<Entry> result = new ArrayList<>();
     for (StorageController.Entry app : StorageController.list(ctx)) {
-      StorageStats stats = null;
       if (allowed) {
         try {
-          stats = readStats(ctx, app.pkg);
+          result.add(Oreo.read(ctx, app));
+          continue;
         } catch (IOException | PackageManager.NameNotFoundException | SecurityException ignored) {
           // Access can change or an app's volume can disappear during a scan.
         }
       }
-      result.add(new Entry(app, stats));
+      result.add(new Entry(app, -1, -1, -1));
     }
     sort(result, true);
     return result;

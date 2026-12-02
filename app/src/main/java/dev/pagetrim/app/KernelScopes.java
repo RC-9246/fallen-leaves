@@ -20,6 +20,8 @@ final class KernelScopes {
     F2FS_INODE("F2FS 专用 inode 分配器", "收缩已挂载 F2FS 的专用 inode 对象池，只能归还整块空闲 slab。"),
     EXT4_INODE("ext4 专用 inode 分配器", "收缩已挂载 ext4 的专用 inode 对象池，只能归还整块空闲 slab。"),
     ION_POOL("ION 普通系统堆闲置页", "只处理驱动公开的普通系统堆闲置池。设备可能很快补充该池。"),
+    DMABUF_POOL("DMA-BUF 空闲页池", "扫描驱动留作复用的空闲页。一次目标最多 1 MiB，复合页可能整块归还；之后的设备分配可能变慢。"),
+    DMABUF_DEFERRED("DMA-BUF 延迟释放队列", "处理驱动已接收、等待后台释放的缓冲区。一次目标最多 1 MiB；单个缓冲区可能更大。"),
     BINDER_POOL("Binder 空闲缓冲页", "在内核提供具名接口时，限量扫描 Binder 的空闲缓冲对象。"),
     KGSL_POOL("KGSL 空闲页池", "检测 GPU 空闲页池的专用收缩器。活跃 GPU 分配不能计入可清额度。"),
     GPU_PROCESS("进程 GPU 换出统计", "读取驱动提供的逐进程回收计数。GPU 前后台标记由系统生命周期管理。"),

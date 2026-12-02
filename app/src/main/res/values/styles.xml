@@ -10,6 +10,9 @@
         <item name="android:statusBarColor">@color/leaf_background</item>
         <item name="android:navigationBarColor">@color/leaf_navigation</item>
         <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:switchStyle">@style/LeafSwitch</item>
+        <item name="android:checkboxStyle">@style/LeafCheckbox</item>
+        <item name="android:radioButtonStyle">@style/LeafRadioButton</item>
         <item name="android:colorAccent">@color/leaf_accent</item>
         <item name="android:colorBackgroundFloating">@color/leaf_surface</item>
         <item name="android:alertDialogTheme">@style/LeafDialog</item>
@@ -17,8 +20,20 @@
     </style>
 
     <style name="LeafDialog" parent="@style/LeafDialogPlatform">
+        <item name="android:switchStyle">@style/LeafSwitch</item>
+        <item name="android:checkboxStyle">@style/LeafCheckbox</item>
+        <item name="android:radioButtonStyle">@style/LeafRadioButton</item>
         <item name="android:colorAccent">@color/leaf_accent</item>
         <item name="android:colorBackgroundFloating">@color/leaf_surface</item>
         <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <style name="LeafSwitch" parent="@android:style/Widget.Material.CompoundButton.Switch">
+        <item name="android:minHeight">48dp</item>
+    </style>
+    <style name="LeafCheckbox" parent="@android:style/Widget.Material.CompoundButton.CheckBox">
+        <item name="android:minHeight">48dp</item>
+    </style>
+    <style name="LeafRadioButton" parent="@android:style/Widget.Material.CompoundButton.RadioButton">
+        <item name="android:minHeight">48dp</item>
     </style>
 </resources>

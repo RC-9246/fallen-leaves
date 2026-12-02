@@ -3,6 +3,8 @@ package dev.pagetrim.app;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Debug;
+import android.os.Process;
 import android.os.SystemClock;
 import android.provider.Settings;
 import java.io.BufferedReader;
@@ -16,22 +18,29 @@ import java.util.Map;
 /** On-demand, unprivileged measurements. Missing kernel counters remain unknown. */
 final class PublicMemorySample {
   enum Section {
-    SYSTEM("系统低内存状态"), SWAP("交换与重大缺页"), PRESSURE("内存等待时间"), EXITS("落叶的进程退出记录");
+    SYSTEM("系统低内存状态", true), SWAP("交换与重大缺页", true), PRESSURE("内存等待时间", true),
+    EXITS("落叶的进程退出记录", true), SELF("落叶自身进程的内存占用", false),
+    ART("落叶的 Java 垃圾回收", false), RECLAIM("整机工作集与直接回收", false);
     final String label;
-    Section(String label) { this.label = label; }
+    final boolean defaultEnabled;
+    Section(String label, boolean defaultEnabled) {
+      this.label = label;
+      this.defaultEnabled = defaultEnabled;
+    }
   }
 
   final Map<String, Long> values = new HashMap<>();
   long elapsed;
   int boot = -1;
+  private long processStart = -1;
   private static PublicMemorySample processBaseline;
 
   static PublicMemorySample read(Context context, EnumSet<Section> selected) {
     PublicMemorySample now = new PublicMemorySample();
     if (selected.contains(Section.SYSTEM)) {
-      ActivityManager manager = context.getSystemService(ActivityManager.class);
-      ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
       try {
+        ActivityManager manager = context.getSystemService(ActivityManager.class);
+        ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
         if (manager != null) {
           manager.getMemoryInfo(info);
           now.values.put("available", info.availMem);
@@ -51,9 +60,14 @@ final class PublicMemorySample {
       } catch (IOException | SecurityException ignored) {
         // The kernel may restrict either source independently.
       }
-      now.readFile("/proc/vmstat", false);
     }
-    if (selected.contains(Section.PRESSURE)) now.readFile("/proc/pressure/memory", true);
+    if (selected.contains(Section.SWAP) || selected.contains(Section.RECLAIM))
+      now.readFile("/proc/vmstat", selected, false);
+    if (selected.contains(Section.PRESSURE)) now.readFile("/proc/pressure/memory", selected, true);
+    if (selected.contains(Section.SELF) || selected.contains(Section.ART))
+      now.processStart = Process.getStartElapsedRealtime();
+    if (selected.contains(Section.SELF)) now.readSelf();
+    if (selected.contains(Section.ART)) now.readRuntime();
     now.elapsed = SystemClock.elapsedRealtime();
     try {
       now.boot = Settings.Global.getInt(context.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
@@ -63,15 +77,15 @@ final class PublicMemorySample {
     return now;
   }
 
-  private void readFile(String path, boolean pressure) {
+  private void readFile(String path, EnumSet<Section> selected, boolean pressure) {
     try (BufferedReader file = new BufferedReader(new FileReader(path))) {
-      readCounters(file, pressure);
+      readCounters(file, selected, pressure);
     } catch (IOException | SecurityException ignored) {
       // Never substitute a zero for a denied or absent source.
     }
   }
 
-  void readCounters(BufferedReader file, boolean pressure) throws IOException {
+  void readCounters(BufferedReader file, EnumSet<Section> selected, boolean pressure) throws IOException {
     for (String line; (line = file.readLine()) != null; ) {
       String[] fields = line.trim().split("\\s+");
       if (fields.length < 2) continue;
@@ -80,14 +94,74 @@ final class PublicMemorySample {
         for (int i = 1; i < fields.length; i++) {
           if (fields[i].startsWith("total=")) readNumber(key, fields[i].substring(6));
         }
-      } else if (!pressure && fields.length == 2
-          && (key.equals("pswpin") || key.equals("pswpout") || key.equals("pgmajfault"))) {
-        readNumber(key, fields[1]);
+      } else if (!pressure && fields.length == 2) {
+        switch (key) {
+          case "pswpin": case "pswpout": case "pgmajfault":
+            if (selected.contains(Section.SWAP)) readNumber(key, fields[1]);
+            break;
+          case "workingset_refault_file": case "workingset_refault_anon": case "workingset_refault":
+          case "pgscan_direct": case "pgsteal_direct":
+            if (selected.contains(Section.RECLAIM)) readNumber(key, fields[1]);
+            break;
+        }
       }
     }
   }
 
+  private void readSelf() {
+    try (BufferedReader file = new BufferedReader(new FileReader("/proc/self/status"))) {
+      readSelfStatus(file);
+    } catch (IOException | SecurityException ignored) {
+      // Android's per-process summary is a separate source.
+    }
+    try {
+      Debug.MemoryInfo info = new Debug.MemoryInfo();
+      Debug.getMemoryInfo(info);
+      putKilobytes("self.pss", info.getMemoryStat("summary.total-pss"));
+      putKilobytes("self.java", info.getMemoryStat("summary.java-heap"));
+      putKilobytes("self.native", info.getMemoryStat("summary.native-heap"));
+    } catch (RuntimeException ignored) {
+      // Keep all kernel counters that were available.
+    }
+  }
+
+  void readSelfStatus(BufferedReader file) throws IOException {
+    for (String line; (line = file.readLine()) != null; ) {
+      int colon = line.indexOf(':');
+      if (colon <= 0) continue;
+      String key = line.substring(0, colon);
+      switch (key) {
+        case "VmRSS": case "VmHWM": case "RssAnon": case "RssFile": case "RssShmem": case "VmSwap":
+          String[] value = line.substring(colon + 1).trim().split("\\s+");
+          if (value.length == 2 && value[1].equals("kB")) putKilobytes("self." + key, value[0]);
+          break;
+      }
+    }
+  }
+
+  private void putKilobytes(String key, String number) {
+    if (number == null) return;
+    try {
+      long kib = Long.parseLong(number);
+      if (kib >= 0 && kib <= Long.MAX_VALUE / 1024) values.put(key, kib * 1024);
+    } catch (NumberFormatException ignored) {
+      // Ignore malformed readings, including numbers too large to represent in bytes.
+    }
+  }
+
+  private void readRuntime() {
+    try {
+      Map<String, String> stats = Debug.getRuntimeStats();
+      String[] counters = {"gc-count", "gc-time", "blocking-gc-count", "blocking-gc-time",
+                           "bytes-allocated", "bytes-freed"};
+      for (String key : counters) readNumber("self." + key, stats.get("art.gc." + key));
+    } catch (RuntimeException ignored) {
+      // Some Android runtimes provide a subset of the counters.
+    }
+  }
+
   private void readNumber(String key, String number) {
+    if (number == null) return;
     try {
       long value = Long.parseLong(number);
       if (value >= 0) values.put(key, value);
@@ -102,7 +176,10 @@ final class PublicMemorySample {
         .edit().clear();
     if (boot >= 0) {
       edit.putLong("elapsed", elapsed).putInt("boot", boot);
-      for (Map.Entry<String, Long> entry : values.entrySet()) edit.putLong(entry.getKey(), entry.getValue());
+      // A process-local comparison only survives while that process is alive.
+      for (Map.Entry<String, Long> entry : values.entrySet()) {
+        if (!entry.getKey().startsWith("self.")) edit.putLong(entry.getKey(), entry.getValue());
+      }
     }
     edit.apply();
   }
@@ -130,16 +207,20 @@ final class PublicMemorySample {
     return amount + "（" + (diff < 0 ? "−" : diff > 0 ? "+" : "") + MainActivity.fmt(Math.abs(diff)) + "）";
   }
 
-  String counter(String key, PublicMemorySample start, boolean pressure) {
+  enum Unit { COUNT, BYTES, PRESSURE_US }
+
+  String counter(String key, PublicMemorySample start, Unit unit) {
     Long value = values.get(key);
     if (value == null) return "未提供";
     Long prior = start == null ? null : start.values.get(key);
     if (prior == null) {
-      return pressure ? String.format(Locale.ROOT, "累计 %.3f 秒", value / 1e6) : "累计 " + value;
+      if (unit == Unit.PRESSURE_US) return String.format(Locale.ROOT, "累计 %.3f 秒", value / 1e6);
+      return "累计 " + (unit == Unit.BYTES ? MainActivity.fmt(value) : Long.toString(value));
     }
     if (value < prior) return "计数已重置，请重设起点";
     long delta = value - prior;
-    if (!pressure) return "区间 " + delta;
+    if (unit == Unit.COUNT) return "区间 " + delta;
+    if (unit == Unit.BYTES) return "区间 " + MainActivity.fmt(delta);
     long duration = elapsed - start.elapsed;
     String seconds = String.format(Locale.ROOT, "区间 %.3f 秒", delta / 1e6);
     double percent = duration > 0 ? delta / (duration * 10.0) : -1;
@@ -163,18 +244,59 @@ final class PublicMemorySample {
     if (selected.contains(Section.SWAP)) {
       separate(report);
       report.append("逻辑交换区已用　").append(gauge("swap", start))
-          .append("\n换入页数　").append(counter("pswpin", start, false))
-          .append("\n换出页数　").append(counter("pswpout", start, false))
-          .append("\n重大缺页次数　").append(counter("pgmajfault", start, false));
+          .append("\n换入页数　").append(counter("pswpin", start, Unit.COUNT))
+          .append("\n换出页数　").append(counter("pswpout", start, Unit.COUNT))
+          .append("\n重大缺页次数　").append(counter("pgmajfault", start, Unit.COUNT));
     }
     if (selected.contains(Section.PRESSURE)) {
       separate(report);
-      report.append("至少一个任务等待内存　").append(counter("some", start, true))
-          .append("\n全部活跃任务同时等待　").append(counter("full", start, true));
+      report.append("至少一个任务等待内存　").append(counter("some", start, Unit.PRESSURE_US))
+          .append("\n全部活跃任务同时等待　").append(counter("full", start, Unit.PRESSURE_US));
     }
+    if (selected.contains(Section.RECLAIM)) {
+      separate(report);
+      report.append("整机工作集与直接回收");
+      if (values.containsKey("workingset_refault")
+          && !values.containsKey("workingset_refault_file") && !values.containsKey("workingset_refault_anon")) {
+        report.append("\n旧内核工作集重新调入次数　").append(counter("workingset_refault", start, Unit.COUNT));
+      } else {
+        report.append("\n已逐出文件页重新调入　").append(counter("workingset_refault_file", start, Unit.COUNT))
+            .append("\n已逐出匿名页重新调入　").append(counter("workingset_refault_anon", start, Unit.COUNT));
+      }
+      report.append("\n直接回收扫描页数　").append(counter("pgscan_direct", start, Unit.COUNT))
+          .append("\n直接回收取得页数　").append(counter("pgsteal_direct", start, Unit.COUNT));
+    }
+    PublicMemorySample sameProcess = start != null && processStart >= 0 && processStart == start.processStart
+        ? start : null;
+    if (selected.contains(Section.SELF)) {
+      separate(report);
+      report.append("落叶当前进程")
+          .append("\n驻留内存 RSS（含共享页）　").append(gauge("self.VmRSS", sameProcess))
+          .append("\n启动以来的驻留峰值　").append(gauge("self.VmHWM", null))
+          .append("\n匿名页驻留　").append(gauge("self.RssAnon", sameProcess))
+          .append("\n文件页驻留　").append(gauge("self.RssFile", sameProcess))
+          .append("\n共享内存页驻留　").append(gauge("self.RssShmem", sameProcess))
+          .append("\n已换出匿名页（逻辑大小）　").append(gauge("self.VmSwap", sameProcess))
+          .append("\n系统统计的分摊内存 PSS　").append(gauge("self.pss", sameProcess))
+          .append("\nJava 堆私有占用　").append(gauge("self.java", sameProcess))
+          .append("\n原生堆私有占用　").append(gauge("self.native", sameProcess));
+    }
+    if (selected.contains(Section.ART)) {
+      separate(report);
+      report.append("落叶当前进程的 Java 垃圾回收")
+          .append("\nGC 次数　").append(counter("self.gc-count", sameProcess, Unit.COUNT))
+          .append("\nGC 总耗时（毫秒）　").append(counter("self.gc-time", sameProcess, Unit.COUNT))
+          .append("\n阻塞式 GC 次数　").append(counter("self.blocking-gc-count", sameProcess, Unit.COUNT))
+          .append("\n阻塞式 GC 总耗时（毫秒）　").append(counter("self.blocking-gc-time", sameProcess, Unit.COUNT))
+          .append("\n已分配的对象字节　").append(counter("self.bytes-allocated", sameProcess, Unit.BYTES))
+          .append("\nGC 回收的对象字节　").append(counter("self.bytes-freed", sameProcess, Unit.BYTES))
+          .append("\n对象回收量由运行时估算，可与进程驻留变化分别对照。");
+    }
+    if ((selected.contains(Section.SELF) || selected.contains(Section.ART)) && start != null && sameProcess == null)
+      report.append("\n请在当前进程内设置起点，再比较自身读数。");
     if (report.length() == 0) return "";
-    String label = start == null ? "设置起点后，可对照切换应用前后的整机变化。"
-        : "距起点 " + (elapsed - start.elapsed) / 1000 + " 秒（含休眠），差值反映同期整机活动。";
+    String label = start == null ? "设为起点后，可比较操作前后的读数。"
+        : "距起点 " + (elapsed - start.elapsed) / 1000 + " 秒（含休眠）。整机计数包含同期其他应用的活动。";
     return label + "\n\n" + report;
   }
 

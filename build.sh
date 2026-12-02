@@ -30,7 +30,7 @@ done
 android_jar="$sdk_dir/platforms/android-37.2/android.jar"
 build_tools="$sdk_dir/build-tools/37.0.0"
 lambda_stubs="$build_tools/core-lambda-stubs.jar"
-for tool in aapt2 d8 zipalign apksigner; do
+for tool in aapt2 aidl d8 zipalign apksigner; do
     [[ -x $build_tools/$tool ]] || die "missing $build_tools/$tool"
 done
 [[ -f $lambda_stubs ]] || die "missing $lambda_stubs"
@@ -43,7 +43,7 @@ if [[ -n ${JAVA_HOME:-} ]]; then
     jar="$JAVA_HOME/bin/jar"
     keytool="$JAVA_HOME/bin/keytool"
 fi
-for tool in "$javac" "$jar" "$keytool" openssl zip; do
+for tool in "$javac" "$jar" "$keytool" openssl curl zip unzip; do
     command -v "$tool" >/dev/null || die "missing $tool"
 done
 [[ -f $source_dir/AndroidManifest.xml && -d $source_dir/java && -d $source_dir/res ]] || \
@@ -71,23 +71,6 @@ case $(uname -s) in
 esac
 clang_bin="$ndk_dir/toolchains/llvm/prebuilt/$ndk_host/bin"
 [[ -x $clang_bin/clang ]] || die 'install Android NDK 27.2.12479018 or set ANDROID_NDK_HOME'
-for abi in arm64-v8a armeabi-v7a x86_64 x86; do
-    case $abi in
-        arm64-v8a) target=aarch64-linux-android ;;
-        armeabi-v7a) target=armv7a-linux-androideabi ;;
-        x86_64) target=x86_64-linux-android ;;
-        x86) target=i686-linux-android ;;
-    esac
-    mkdir -p "$stage/lib/$abi"
-    cc="$clang_bin/${target}26-clang"
-    flags=(-std=c11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -Os -Wall -Wextra -Werror
-           -Wl,-z,max-page-size=16384 -Wl,-z,relro,-z,now -s)
-    "$cc" "${flags[@]}" -fPIE -pie "$source_dir/c/ashmem_tool.c" -o "$stage/lib/$abi/libfallenashmem.so"
-    "$cc" "${flags[@]}" -fPIE -pie "$source_dir/c/target_pages.c" -o "$stage/lib/$abi/libfallenpages.so"
-    "$cc" "${flags[@]}" -fPIE -pie "$source_dir/c/root_file.c" -o "$stage/lib/$abi/libfallenrootfile.so"
-    "$cc" "${flags[@]}" -fPIC -shared "$source_dir/c/file_cache.c" -o "$stage/lib/$abi/libfallenfilecache.so"
-    "$cc" "${flags[@]}" -fPIC -shared "$source_dir/c/allocator.c" -ldl -o "$stage/lib/$abi/libfallenallocator.so"
-done
 "$build_tools/aapt2" compile --dir "$source_dir/res" -o "$stage/resources.zip"
 link_args=(
     -I "$android_jar" --manifest "$source_dir/AndroidManifest.xml"
@@ -106,6 +89,51 @@ badging=$("$build_tools/aapt2" dump badging "$stage/unsigned.apk")
 min_sdk=$(printf '%s\n' "$badging" | sed -n "s/^minSdkVersion:'\([0-9][0-9]*\)'$/\1/p")
 [[ -n $min_sdk ]] || die 'unable to read the minimum SDK from the linked manifest'
 
+for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+    case $abi in
+        arm64-v8a) target=aarch64-linux-android ;;
+        armeabi-v7a) target=armv7a-linux-androideabi ;;
+        x86_64) target=x86_64-linux-android ;;
+        x86) target=i686-linux-android ;;
+    esac
+    mkdir -p "$stage/lib/$abi"
+    cc="$clang_bin/${target}${min_sdk}-clang"
+    flags=(-std=c11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -Os -Wall -Wextra -Werror
+           -Wl,-z,max-page-size=16384 -Wl,-z,relro,-z,now -s)
+    "$cc" "${flags[@]}" -fPIE -pie "$source_dir/c/ashmem_tool.c" -o "$stage/lib/$abi/libfallenashmem.so"
+    "$cc" "${flags[@]}" -fPIE -pie "$source_dir/c/target_pages.c" -o "$stage/lib/$abi/libfallenpages.so"
+    "$cc" "${flags[@]}" -fPIE -pie "$source_dir/c/root_file.c" -o "$stage/lib/$abi/libfallenrootfile.so"
+    "$cc" "${flags[@]}" -fPIC -shared "$source_dir/c/file_cache.c" -o "$stage/lib/$abi/libfallenfilecache.so"
+    "$cc" "${flags[@]}" -fPIC -shared "$source_dir/c/allocator.c" -ldl -o "$stage/lib/$abi/libfallenallocator.so"
+done
+
+# These libraries implement the optional, user-authorized Shizuku connection.
+# Verify even offline cache hits. Only atomically publish complete, verified downloads.
+deps="$build_dir/dependencies"
+mkdir -p "$deps"
+jars=()
+while read -r digest url; do
+    file=${url##*/}
+    artifact="$deps/$file"
+    if [[ ! -f $artifact ]]; then
+        curl --fail --silent --show-error --location --retry 2 --max-time 120 "$url" -o "$stage/$file"
+        actual=$(openssl dgst -sha256 "$stage/$file" | awk '{print $NF}')
+        [[ $actual == "$digest" ]] || die "download checksum mismatch for $file"
+        mv -f "$stage/$file" "$artifact"
+    fi
+    actual=$(openssl dgst -sha256 "$artifact" | awk '{print $NF}')
+    [[ $actual == "$digest" ]] || die "cached dependency checksum mismatch for $artifact"
+    if [[ $file == *.aar ]]; then
+        unzip -p "$artifact" classes.jar > "$stage/${file%.aar}.jar"
+        jars+=("$stage/${file%.aar}.jar")
+    else
+        jars+=("$artifact")
+    fi
+done < "$project_dir/dependencies.lock"
+classpath=$(IFS=:; printf '%s' "${jars[*]}")
+"$build_tools/aidl" "-p$sdk_dir/platforms/android-37.2/framework.aidl" \
+    "-I$source_dir/aidl" "-o$stage/generated" "$source_dir/aidl/dev/pagetrim/app/IAppShell.aidl"
+
 find "$source_dir/java" "$stage/generated" -type f -name '*.java' -print0 > "$stage/sources"
 [[ -s $stage/sources ]] || die 'no Java source files found'
 sources=()
@@ -118,10 +146,10 @@ if [[ $mode == debug ]]; then
     debug_info=-g
 fi
 "$javac" -encoding UTF-8 -source 8 -target 8 "$debug_info" \
-    -bootclasspath "$android_jar:$lambda_stubs" -d "$stage/classes" "${sources[@]}"
+    -bootclasspath "$android_jar:$lambda_stubs" -classpath "$classpath" -d "$stage/classes" "${sources[@]}"
 "$jar" cf "$stage/classes.jar" -C "$stage/classes" .
 "$build_tools/d8" "--$mode" --min-api "$min_sdk" --lib "$android_jar" \
-    --output "$stage/dex" "$stage/classes.jar"
+    --output "$stage/dex" "$stage/classes.jar" "${jars[@]}"
 zip -q -j "$stage/unsigned.apk" "$stage/dex/"*.dex
 (cd "$stage" && zip -q unsigned.apk lib/*/*.so)
 "$build_tools/zipalign" -P 16 -f 4 "$stage/unsigned.apk" "$stage/aligned.apk"

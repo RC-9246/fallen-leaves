@@ -48,8 +48,23 @@ slub() {
   done_result "$cache 已提交收缩。slab 总数 $before → ${after}，部分占用 slab $partial → ${remaining}。部分占用计数并非可释放页数，单次物理收益无法独立核验。"
 }
 
+# These named driver shrinkers are global. The kernel omits all-zero rows.
+# An unreadable, malformed or memcg-specific count is not evidence of zero.
+global_driver_count() {
+  awk '
+    NF {
+      if (found || $1 !~ /^0$/ || NF < 2) { bad=1; exit }
+      for (i=2; i<=NF; i++) if ($i !~ /^[0-9]+$/) { bad=1; exit }
+      found=1; n=$2
+    }
+    END { if (bad) exit 1; if (found) print n; else print 0 }
+  ' count
+}
+
 driver_pool() {
   root=$(debug_mount)
+  limit=256
+  unit='个对象'
   case "$scope" in
     ION_POOL)
       pages=$(awk '$1=="nr_ion_heap_pool" && $2~/^[0-9]+$/ {print $2}' /proc/vmstat)
@@ -67,23 +82,37 @@ driver_pool() {
         done_result "普通系统堆请求扫描 $n 个对象。操作后可扫描对象 $(readn system_shrink)。全机同期活动影响计数。"
       fi
       info "$stats 未见普通 ION 系统堆的专用收缩入口。不会调用 secure heap drain。";;
+    DMABUF_POOL|DMABUF_DEFERRED)
+      unit='个基础页'
+      limit=$((1048576/page))
+      if [ "$scope" = DMABUF_POOL ]; then
+        matcher='^dmabuf-page-pool-shrinker-[0-9]+$'
+        stats='DMA-BUF 空闲页池'
+        pool_before=$(numfile /sys/kernel/dma_heap/total_pools_kb) && stats="${stats}，全机空闲池 ${pool_before} KiB"
+      else
+        matcher='^dmabuf-deferred-free-shrinker-[0-9]+$'
+        stats='DMA-BUF 延迟释放队列'
+      fi;;
     BINDER_POOL) matcher='^android-binder(-alloc)?-[0-9]+$|^binder(-alloc|_alloc)?-[0-9]+$'; stats='Binder 驱动空闲对象';;
     KGSL_POOL) matcher='^kgsl[-_]pool[-][0-9]+$|^kgsl[-_]page[-_]pool-[0-9]+$'; stats="GPU 驱动已分配 $(readn /sys/class/kgsl/kgsl/page_alloc) B，空闲池另计";;
   esac
   [ -n "$root" ] || info "${stats}。没有已挂载的具名驱动回收接口。"
   for path in "$root"/shrinker/*; do
-    [ -d "$path" ] || continue
+    [ -d "$path" ] && [ ! -L "$path" ] || continue
     name=${path##*/}; printf '%s\n' "$name" | grep -Eq "$matcher" || continue
-    cd -P "$path" && control scan && [ -r count ] || continue
+    cd -P "$path" && control scan && [ -r count ] && [ ! -L count ] || continue
     # Only global (id 0) objects on node 0 of this non-memcg-specific driver.
-    n=$(awk '$1==0 && $2~/^[0-9]+$/ {print $2; exit}' count) || info "$name 的计数无法读取。"
-    case "$n" in '') n=0;; esac
-    ready "${stats}。驱动 $name 在全局节点 0 有 $n 个可扫描对象。"
-    n=$(cap_count "$n" 256) || fail '无法核对扫描数量。'
-    [ "$n" != 0 ] || done_result "$name 全局节点 0 可扫描对象为 0。"
+    before=$(global_driver_count) || info "$name 的节点 0 计数无法核验。"
+    n=$(cap_count "$before" "$limit") || fail '无法核对扫描数量。'
+    ready "${stats}。驱动 $name 在全局节点 0 有 $before $unit 可供扫描，本次目标 $n ${unit}。"
+    [ "$n" != 0 ] || done_result "$name 可扫描数量为 0，本次释放 0 B。"
     write_value scan "0 0 $n"
-    remaining=$(awk '$1==0 && $2~/^[0-9]+$/ {print $2; seen=1;exit} END{if(!seen)print 0}' count) || remaining='?'
-    done_result "已请求 $name 扫描 $n 个对象；该节点现有 $remaining 个可扫描对象。对象数不能直接换算为释放字节。"
+    remaining=$(global_driver_count) || remaining='未知'
+    report="已请求 $name 扫描 $n ${unit}。节点 0 计数 $before → $remaining ${unit}。"
+    if [ "$scope" = DMABUF_POOL ] && number "$pool_before"; then
+      report="$report 全机 DMA 堆空闲池 $pool_before → $(readn /sys/kernel/dma_heap/total_pools_kb) KiB。"
+    fi
+    done_result "$report 同期分配与归还也会影响计数，驱动未报告本次独立释放字节数。"
   done
   info "${stats}。未发现已识别的逐池可写接口。"
 }
@@ -322,7 +351,7 @@ memcg() {
 
 case "$scope" in
   DENTRY|INODE|F2FS_INODE|EXT4_INODE) slub;;
-  ION_POOL|BINDER_POOL|KGSL_POOL) driver_pool;;
+  ION_POOL|DMABUF_POOL|DMABUF_DEFERRED|BINDER_POOL|KGSL_POOL) driver_pool;;
   GPU_PROCESS) gpu_process;;
   MEMCG) memcg;;
   MGLRU) mglru;;

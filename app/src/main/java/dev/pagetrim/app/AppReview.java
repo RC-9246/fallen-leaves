@@ -119,10 +119,14 @@ final class AppReview {
 
   static List<Target> targets(Context c) {
     requireEnd(c);
+    return eligibleTargets(c);
+  }
+
+  static List<Target> eligibleTargets(Context c) {
     Set<String> protectedPackages = protectedApps(c);
     List<Target> rows = new ArrayList<>();
     for (StorageController.Entry e : StorageController.list(c)) {
-      if (protectedPackages.contains(e.pkg)) continue;
+      if (protectedPackages.contains(e.pkg) || "moe.shizuku.privileged.api".equals(e.pkg)) continue;
       try {
         PackageInfo p = c.getPackageManager().getPackageInfo(e.pkg, 0);
         if (singleOwner(c, p)) rows.add(new Target(p, e.label));
@@ -133,12 +137,18 @@ final class AppReview {
     return rows;
   }
 
-  static String requestEnd(Context c, Target target) {
-    requireEnd(c);
+  static PackageInfo checkTarget(Context c, Target target) {
     PackageInfo current = StorageController.checkedPackage(c, target.pkg);
-    if (!target.same(current) || !singleOwner(c, current) || protectedApps(c).contains(target.pkg)) {
+    if (!target.same(current) || !singleOwner(c, current) || protectedApps(c).contains(target.pkg)
+        || "moe.shizuku.privileged.api".equals(target.pkg)) {
       throw new IllegalStateException("目标身份或保护状态已改变，请重新选择。");
     }
+    return current;
+  }
+
+  static String requestEnd(Context c, Target target) {
+    requireEnd(c);
+    PackageInfo current = checkTarget(c, target);
     ActivityManager manager = c.getSystemService(ActivityManager.class);
     if (manager == null) throw new IllegalStateException("系统未提供进程管理服务。");
     manager.killBackgroundProcesses(current.packageName);
