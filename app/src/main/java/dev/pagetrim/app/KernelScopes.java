@@ -26,6 +26,7 @@ final class KernelScopes {
     KGSL_POOL("KGSL 空闲页池", "检测 GPU 空闲页池的专用收缩器。活跃 GPU 分配不能计入可清额度。"),
     GPU_PROCESS("进程 GPU 换出统计", "读取驱动提供的逐进程回收计数。GPU 前后台标记由系统生命周期管理。"),
     MEMCG("缓存应用内存组回收", "对经核验的独占叶组请求指定字节量，实际回收可能高于或低于请求。"),
+    MEMCG_ANON("缓存应用内存组 · 仅匿名页", "在支持 swappiness=max 的内核上为独占叶组单次请求仅回收匿名页。实际量可高于或低于请求，切回应用时可能需要换入。"),
     MGLRU("最老一代文件页", "从根内存组一个 NUMA 节点的最老代限量请求回收文件页，可能增加重读。"),
     DAMON("DAMON 冷区回收", "沿用系统年龄、水位和非零配额，试运行三秒后恢复；已运行时只采样。"),
     KSM("KSM 相同页合并", "按已有速率扫描已标记的私有匿名页三秒。新合并的页可保持共享。"),
@@ -90,7 +91,7 @@ final class KernelScopes {
   }
 
   static String run(Context context, Key key) throws Exception {
-    if (key == Key.MEMCG || key == Key.GPU_PROCESS) throw new IOException("请先选择一个缓存应用。");
+    if (key == Key.MEMCG || key == Key.MEMCG_ANON || key == Key.GPU_PROCESS) throw new IOException("请先选择一个缓存应用。");
     return execute(command(context, key, true));
   }
 
@@ -100,8 +101,9 @@ final class KernelScopes {
         TargetReclaim.validatedPrelude(target) + "\n" + command(context, Key.GPU_PROCESS, true));
   }
 
-  static String runMemcg(Context context, TargetReclaim.App target, int budgetMiB)
+  static String runMemcg(Context context, TargetReclaim.App target, int budgetMiB, Key key)
       throws Exception {
+    if (key != Key.MEMCG && key != Key.MEMCG_ANON) throw new IOException("无效的内存组回收模式。");
     if (budgetMiB < 1 || budgetMiB > 128) throw new IOException("内存组请求范围为 1 至 128 MiB。");
     TargetReclaim.validate(context, target);
     return execute(
@@ -109,7 +111,7 @@ final class KernelScopes {
             + "\nbudget="
             + (budgetMiB * 1048576L)
             + "\n"
-            + command(context, Key.MEMCG, true));
+            + command(context, key, true));
   }
 
   private static String execute(String command) throws Exception {

@@ -129,6 +129,21 @@ final class RootFileCache {
         + (parent.isEmpty() ? "-" : parent);
   }
 
+  static String profile(Context context, Entry entry, FilePageRange range, boolean detailed) throws Exception {
+    if (entry == null || entry.directory || range == null) throw new IOException("请重新选择文件和预览区间。");
+    String cmd = command(context, detailed ? "profile-detailed" : "profile-range", entry.parent)
+        + " " + entry.hex + " " + entry.identity + " " + range.start + " " + range.length;
+    String[] row = Root.run(cmd, 30).split(" ");
+    if (row.length != 17 || !"PROFILE".equals(row[0])) throw new IOException("未收到完整的驻留分布。");
+    long[] fields = new long[16];
+    try {
+      for (int i = 0; i < fields.length; i++) fields[i] = Long.parseLong(row[i + 1]);
+    } catch (NumberFormatException ex) {
+      throw new IOException("驻留分布回执格式无效。", ex);
+    }
+    return FileResidency.render(entry.displayPath(), entry.size, range, detailed, fields);
+  }
+
   static String evict(Context context, Entry entry, FilePageRange range) throws Exception {
     if (entry == null || entry.directory) throw new IOException("请重新选择一个普通文件。");
     String command = command(context, range == null ? "evict" : "evict-range", entry.parent)

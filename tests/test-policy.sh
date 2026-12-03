@@ -17,3 +17,5 @@ javac -encoding UTF-8 -d "$tmp" "$src/WatchTiming.java" "$base/tests/WatchTiming
 java -cp "$tmp" dev.pagetrim.app.WatchTimingTest
 javac -encoding UTF-8 -d "$tmp" "$src/StorageReviewPolicy.java" "$base/tests/StorageReviewPolicyTest.java"
 java -cp "$tmp" dev.pagetrim.app.StorageReviewPolicyTest
+javac -encoding UTF-8 -d "$tmp" "$src/FilePageRange.java" "$src/FileResidency.java" "$base/tests/FileResidencyTest.java"
+java -cp "$tmp" dev.pagetrim.app.FileResidencyTest

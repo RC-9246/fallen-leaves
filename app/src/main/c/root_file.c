@@ -11,7 +11,7 @@
 #include <sys/stat.h>
 #include <sys/vfs.h>
 #include <unistd.h>
-#include "file_cache_common.h"
+#include "file_residency.h"
 
 #define DIR_FLAGS (O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
 enum { PAGE_ENTRIES = 96 };
@@ -181,7 +181,7 @@ static int list_folder(struct folder *d,const char *cursor) {
     return failure || fflush(stdout)!=0 ? issue("未能输出完整的目录清单。") : 0;
 }
 
-static int evict_file(struct folder *d,const char *hex,const char *identity, int ranged, int64_t requested, int64_t length) {
+static int inspect_file(struct folder *d,const char *hex,const char *identity, int ranged, int profile, int detailed, int64_t requested, int64_t length) {
     char name[NAME_MAX+1],expected[PATH_MAX];
     if (!decode(hex,strlen(hex),name)) return issue("选中的文件名无效。");
     if (snprintf(expected,sizeof(expected),"%s/%s",d->path,name)>=(int)sizeof(expected))
@@ -203,6 +203,21 @@ static int evict_file(struct folder *d,const char *hex,const char *identity, int
     snprintf(fdlink,sizeof(fdlink),"/proc/self/fd/%d",fd);
     size_t span=before.st_size<LEAF_SAMPLE_LIMIT?(size_t)before.st_size:(size_t)LEAF_SAMPLE_LIMIT;
     off_t start = 0;
+    if (profile) {
+        int64_t fields[LEAF_PROFILE_FIELDS];
+        if (!leaf_profile_window(before.st_size, requested, length, page, &start, &span)
+            || (before.st_uid != geteuid() && access(fdlink, W_OK))
+            || !leaf_profile(fd, start, span, page, detailed, fields)
+            || fstat(fd, &after) || !leaf_same_stat(&before, &after) || after.st_nlink != 1
+            || !at_location(fd, expected) || (after.st_uid != geteuid() && access(fdlink, W_OK))) {
+            close(fd); return issue("无法核验本次文件驻留分布。");
+        }
+        close(fd);
+        printf("PROFILE");
+        for (int i = 0; i < LEAF_PROFILE_FIELDS; ++i) printf(" %" PRId64, fields[i]);
+        putchar('\n');
+        return ferror(stdout) || fflush(stdout) ? 1 : 0;
+    }
     if (ranged && !leaf_page_range(before.st_size, requested, length, page, &start, &span)) {
         close(fd); return issue("所选区间超出文件、超过 128 MiB 或未包含完整的系统页。");
     }
@@ -240,14 +255,16 @@ int main(int argc,char **argv) {
     if (geteuid()!=0) return issue("需要 Root 授权。");
     int listing=argc==5 && !strcmp(argv[1],"list"),evict=argc==6 && !strcmp(argv[1],"evict");
     int ranged = argc == 8 && !strcmp(argv[1], "evict-range");
+    int profile = argc == 8 && (!strcmp(argv[1], "profile-range") || !strcmp(argv[1], "profile-detailed"));
+    int detailed = profile && !strcmp(argv[1], "profile-detailed");
     int64_t start = 0, length = 0;
-    if (ranged && (!read_bytes(argv[6], &start) || !read_bytes(argv[7], &length)
+    if ((ranged || profile) && (!read_bytes(argv[6], &start) || !read_bytes(argv[7], &length)
                    || length <= 0 || length > LEAF_SAMPLE_LIMIT))
         return issue("无效的文件区间。");
-    if (!listing && !evict && !ranged) return issue("未知的后端文件请求。");
+    if (!listing && !evict && !ranged && !profile) return issue("未知的后端文件请求。");
     struct folder d={.fd=-1};
     int ok=open_folder(&d,argv[2],argv[3]);
-    int rc=ok?(listing?list_folder(&d,argv[4]):evict_file(&d,argv[4],argv[5],ranged,start,length))
+    int rc=ok?(listing?list_folder(&d,argv[4]):inspect_file(&d,argv[4],argv[5],ranged,profile,detailed,start,length))
              :issue("当前用户下载目录或子目录无法安全打开。");
     if (d.fd>=0) close(d.fd);
     return rc;

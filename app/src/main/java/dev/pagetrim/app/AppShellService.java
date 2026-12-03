@@ -13,7 +13,7 @@ import java.util.TimerTask;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** A short-lived Shizuku UserService. Its Binder exposes two package-scoped operations. */
+/** A short-lived Shizuku UserService. Its Binder exposes package-scoped operations. */
 public final class AppShellService extends IAppShell.Stub {
   private static final String APP = "dev.pagetrim.app";
   private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+");
@@ -22,6 +22,10 @@ public final class AppShellService extends IAppShell.Stub {
   private static final int MAX_PROCESSES = 8;
 
   private static String run(String... args) {
+    return runTimed(5000, args);
+  }
+
+  private static String runTimed(int timeoutMs, String... args) {
     java.lang.Process child = null;
     Timer timeout = null;
     try {
@@ -30,7 +34,7 @@ public final class AppShellService extends IAppShell.Stub {
       timeout = new Timer(true);
       timeout.schedule(new TimerTask() {
         @Override public void run() { running.destroyForcibly(); }
-      }, 5000);
+      }, timeoutMs);
       StringBuilder result = new StringBuilder();
       try (BufferedReader in = new BufferedReader(new InputStreamReader(child.getInputStream(), StandardCharsets.UTF_8))) {
         char[] buffer = new char[2048];
@@ -52,10 +56,10 @@ public final class AppShellService extends IAppShell.Stub {
     }
   }
 
-  private static String checkTarget(String pkg, int uid) {
+  private static String checkTarget(String pkg, int uid, boolean allowSelf) {
     int caller = Binder.getCallingUid();
     if (Process.myUid() != 2000 || pkg == null || pkg.length() > 255 || !PACKAGE.matcher(pkg).matches()
-        || APP.equals(pkg) || "moe.shizuku.privileged.api".equals(pkg)
+        || (!allowSelf && APP.equals(pkg)) || "moe.shizuku.privileged.api".equals(pkg)
         || uid < 10000 || uid % 100000 < 10000 || caller / 100000 != uid / 100000) {
       throw new SecurityException("目标或委托身份不符合要求。");
     }
@@ -90,7 +94,7 @@ public final class AppShellService extends IAppShell.Stub {
   }
 
   @Override public String memory(String pkg, int uid) {
-    checkTarget(pkg, uid);
+    checkTarget(pkg, uid, false);
     Map<String,String> measured = new LinkedHashMap<>();
     Map<String,String> before = processes(pkg, uid);
     if (before.isEmpty()) return "未观察到该应用的主进程或包名开头的私有进程。";
@@ -118,10 +122,21 @@ public final class AppShellService extends IAppShell.Stub {
   }
 
   @Override public String requestBackgroundExit(String pkg, int uid) {
-    String user = checkTarget(pkg, uid);
+    String user = checkTarget(pkg, uid, false);
     String output = run("/system/bin/am", "kill", "--user", user, pkg);
     if (!output.isEmpty()) throw new IllegalStateException("系统返回额外信息，无法确认是否接受了请求。");
     return "已向系统提交结束所选应用后台进程的请求。系统没有返回实际退出数量或释放字节数。";
+  }
+
+  @Override public String measure(String pkg, int uid, long version, String operation) {
+    AppMeasurements.Action action = AppMeasurements.Action.valueOf(operation);
+    checkTarget(pkg, uid, action.scope.equals(AppMeasurements.HISTORY));
+    try {
+      return AppMeasurements.run(args -> runTimed(args[0].equals("/system/bin/am") ? 22000 : 12000, args),
+          action, pkg, uid, version);
+    } catch (Exception failure) {
+      throw new IllegalStateException(failure.getMessage() == null ? "测量未完成。" : failure.getMessage());
+    }
   }
 
   @Override public void destroy() { System.exit(0); }

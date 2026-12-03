@@ -8,7 +8,7 @@
 #define st_ctim st_ctimespec
 #define mincore(address, len, vec) (mincore)(address, len, (char *)(vec))
 #endif
-#include "../app/src/main/c/file_cache_common.h"
+#include "../app/src/main/c/file_residency.h"
 
 static void check(long page) {
     off_t start = -1;
@@ -27,6 +27,15 @@ static void check(long page) {
     int64_t end = INT64_MAX - INT64_MAX % page;
     assert(leaf_page_range(INT64_MAX, end - page, 3LL * page, page, &start, &span));
     assert(start == end - page && span == (size_t)page);
+    assert(leaf_profile_window(size, page-1, 2, page, &start, &span));
+    assert(start == 0 && span == (size_t)page + 1);
+    assert(leaf_profile_window(size, size-1, LEAF_SAMPLE_LIMIT, page, &start, &span));
+    assert(start == 10LL*page && span == 99);
+    assert(leaf_profile_window(1, 0, 1024, page, &start, &span) && start == 0 && span == 1);
+    assert(leaf_profile_window(INT64_MAX, INT64_MAX-1, LEAF_SAMPLE_LIMIT, page, &start, &span));
+    assert(start == end && span == (size_t)(INT64_MAX-end));
+    assert(!leaf_profile_window(size, size, 1, page, &start, &span));
+    assert(!leaf_profile_window(size, 0, LEAF_SAMPLE_LIMIT+1, page, &start, &span));
 }
 
 int main(void) {

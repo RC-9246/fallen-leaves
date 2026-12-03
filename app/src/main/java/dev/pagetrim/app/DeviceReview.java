@@ -19,11 +19,21 @@ final class DeviceReview {
     StringBuilder text = new StringBuilder();
     int ready = 0;
     boolean gpuStats = false;
+    int conditional = 0;
     for (KernelScopes.Key key : KernelScopes.Key.values()) {
       KernelScopes.Probe p = KernelScopes.probe(c, key);
-      if (p.actionable && key == KernelScopes.Key.GPU_PROCESS) gpuStats = true;
-      else if (p.actionable) ready++;
-      text.append(p.actionable && key != KernelScopes.Key.GPU_PROCESS ? "可执行 · " : "只读/缺接口 · ")
+      String status = "只读/缺接口 · ";
+      if (p.actionable) {
+        if (key == KernelScopes.Key.GPU_PROCESS) gpuStats = true;
+        else if (key == KernelScopes.Key.MEMCG || key == KernelScopes.Key.MEMCG_ANON) {
+          conditional++;
+          status = "须核验所选叶组 · ";
+        } else {
+          ready++;
+          status = "可执行 · ";
+        }
+      }
+      text.append(status)
           .append(key.label)
           .append("\n")
           .append(p.detail)
@@ -34,6 +44,7 @@ final class DeviceReview {
         + " 项内核能力中核对到 "
         + ready
         + " 项可执行。"
+        + (conditional > 0 ? "另有 " + conditional + " 项须选择目标并验证接口。" : "")
         + (gpuStats ? "另支持按目标读取 GPU 明细。" : "")
         + "部分操作还需选择合格目标。\n\n"
         + text.toString().trim();

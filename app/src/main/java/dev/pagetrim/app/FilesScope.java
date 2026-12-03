@@ -20,7 +20,7 @@ import java.io.IOException;
 final class FilesScope {
   private FilesScope() {}
 
-  private static final int INSPECT = 0, EVICT = 1, SYNC = 2;
+  private static final int INSPECT = 0, EVICT = 1, SYNC = 2, PROFILE = 4;
   private static final String[] NAME_COLUMN = {OpenableColumns.DISPLAY_NAME};
 
   static Intent pickIntent() {
@@ -36,11 +36,11 @@ final class FilesScope {
   }
 
   static String run(Context context, Uri uri, boolean evict) throws IOException {
-    return access(context, uri, evict ? EVICT : INSPECT, null, null);
+    return access(context, uri, evict ? EVICT : INSPECT, null, null, false);
   }
 
   static String runSync(Context context, Uri uri) throws IOException {
-    return access(context, uri, SYNC, null, null);
+    return access(context, uri, SYNC, null, null, false);
   }
 
   static final class Selected {
@@ -60,8 +60,8 @@ final class FilesScope {
     try (ParcelFileDescriptor file = context.getContentResolver().openFileDescriptor(uri, "r")) {
       if (file == null) throw new IOException("文档提供器未返回文件描述符。");
       StructStat stat = Os.fstat(file.getFileDescriptor());
-      if (!OsConstants.S_ISREG(stat.st_mode) || stat.st_size <= 0)
-        throw new IOException("请选择一个非空的本机普通文件。");
+      if (!OsConstants.S_ISREG(stat.st_mode) || stat.st_size < 0)
+        throw new IOException("请选择一个本机普通文件。");
       return new Selected(uri, displayName(context, uri), stat);
     } catch (ErrnoException e) {
       throw new IOException("无法读取文件大小和身份。", e);
@@ -70,7 +70,11 @@ final class FilesScope {
 
   static String runRange(Context context, Selected file, FilePageRange range) throws IOException {
     if (range == null) throw new IOException("缺少所选文件区间。");
-    return access(context, file.uri, EVICT, range, file.stat);
+    return access(context, file.uri, EVICT, range, file.stat, false);
+  }
+
+  static String profile(Context context, Selected file, FilePageRange range, boolean detailed) throws IOException {
+    return access(context, file.uri, PROFILE, range, file.stat, detailed);
   }
 
   private static void validateProvider(Context context, Uri uri) throws IOException {
@@ -106,7 +110,7 @@ final class FilesScope {
     return "所选文件";
   }
 
-  private static String access(Context context, Uri uri, int mode, FilePageRange range, StructStat expected) throws IOException {
+  private static String access(Context context, Uri uri, int mode, FilePageRange range, StructStat expected, boolean detailed) throws IOException {
     validateProvider(context, uri);
     if (mode == SYNC
         && context.checkUriPermission(
@@ -121,6 +125,8 @@ final class FilesScope {
       if (expected != null && !StorageReview.sameFile(expected, Os.fstat(file.getFileDescriptor())))
         throw new IOException("所选文件在确认期间已变化，请重新选择。");
       System.loadLibrary("fallenfilecache");
+      if (mode == PROFILE) return FileResidency.render(name, expected.st_size, range, detailed,
+          profileRange(file.getFd(), range.start, range.length, detailed));
       r = range == null ? operate(file.getFd(), mode) : operateRange(file.getFd(), range.start, range.length);
     } catch (ErrnoException e) {
       throw new IOException("无法复核所选文件。", e);
@@ -166,6 +172,8 @@ final class FilesScope {
     }
     return result.toString();
   }
+
+  private static native long[] profileRange(int fd, long offset, long length, boolean detailed) throws IOException;
 
   // Range receipts append the effective byte offset to the seven fields below.
   private static native long[] operateRange(int fd, long offset, long length) throws IOException;

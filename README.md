@@ -15,6 +15,7 @@ Tap **设置** at the top of any tab to open appearance and prompt settings. Cho
 | Memory dashboard | Three independently collapsible groups remember their layout. RAM and swap show used, available, total and percentage. The cache section shows estimated file cache, reclaimable slab, their share of total RAM and memory pressure if exposed. RAM and swap change color at 70% and 90%. The blue cache indicator reflects size. | No root |
 | Available RAM trend | Samples every second while the memory page is visible. Shows up to two minutes of local readings, a graph and a text summary. Sampling gaps are visible. | No root |
 | Storage ranking | In **存储 → 应用占用排行**, grant Usage Access in Android settings to rank eligible user apps by cache size or total disk usage. Tap an entry to open system settings. Total includes cache once. Unavailable values are labeled. | No root, optional Usage Access |
+| Memory monitor tile | Add **运存监控** in Quick Settings to see whether the monitor is running. Tap to configure alerts or reclaim memory in Fallen Leaves itself. | No root |
 | Memory reclaim | Save a combination of clean file pages and reclaimable filesystem objects for the main button. The single-action menu runs one area without changing the combination. Select “Do not ask again” and confirm to skip future file-page prompts, including for the tile. The memory tab can turn the prompt back on. Operations that include kernel objects always show a pause warning. Results show before and after readings. | Root |
 | Quick Settings tile | Add **回收文件页** in the system tile editor. Tapping it requests file-page reclaim. | Root |
 | Background apps | Select an eligible cached user process and send a memory-trim request. The app rechecks its identity and cached state before sending. The recipient decides what to release. Android 14 and later may ignore the request. | Root |
@@ -27,6 +28,20 @@ The usage threshold requires three qualifying 30-second samples and has a 30-min
 **Background monitoring (1.4.2 and later).** Enable monitoring under **运存 → 自动监控**. A foreground-service notification stays visible while using other apps, after removing the Fallen Leaves task from Recents, and while the screen is locked. If Android recreates the service after terminating its process, it restores the active mode and interval deadline. Sleep can delay checks, and missed intervals coalesce into one. Explicitly stopping the service, force-stopping the app, or losing power requires a new manual start. An independent, default-off switch can resume a session that was active at an orderly system shutdown. Android must deliver its shutdown broadcast in time for the active service to save its state. If delivery times out, start monitoring manually. On first unlock the app starts a fresh interval if monitoring and notifications are permitted. [Android service restart behavior](https://developer.android.com/reference/android/app/Service#START_STICKY)
 
 On a OnePlus 8T running HydrogenOS 11, if the monitoring notification stays visible but scheduled actions stop appearing in History while the screen is locked, choose **Settings → Battery → Battery optimization → 落叶 (Fallen Leaves) → Don’t optimize**.
+
+## New in 1.8.0
+
+Each manual feature has its own switch, initially off.
+
+| Entry on the memory tab | What you can measure or reclaim |
+| --- | --- |
+| App usage and background management | Inspect a process’s memory breakdown, read Android’s existing process history by app and version, and compare a target before reclaim, after reclaim and on return. The app can read its own breakdown without root. Cross-app measurements depend on authorization and on the fields exposed by Android. |
+| App usage and background management → HWUI frame times | Select a user app with ADB-mode Shizuku on Android 8 or later, or with root. Read the median and P95 for completed frames in its main process. To measure a particular interaction, mark a start, use the app, then return and read frames since the marker. The system keeps a limited history for each window. |
+| Advanced → File cache | Preview resident pages by file interval. On supported kernels and file descriptors, the report can also include dirty and writeback pages. |
+| Advanced → Kernel and drivers | Request a byte budget of anonymous-page reclaim for an eligible cached app with its own memory cgroup. The kernel controls the result. The tested OnePlus 8T B kernel lacks the memory controller. |
+| Advanced → Device review | Read original, compressed and allocated bytes per zRAM device alongside the two compression ratios. An independent game-frame control samples presentation intervals for the selected layer when SurfaceFlinger exposes timestamps. |
+
+[1.8.0 device validation](docs/VALIDATION-1.8.0.md) · [Android memory reports](https://developer.android.com/tools/dumpsys) · [zRAM statistics](https://docs.kernel.org/admin-guide/blockdev/zram.html) · [Linux memory cgroups](https://docs.kernel.org/admin-guide/cgroup-v2.html)
 
 ## New in 1.7.0
 
@@ -83,15 +98,15 @@ For target reclaim, the report separates the change in summed **resident set siz
 
 ## Advanced controls in 1.4.1
 
-Open **运存 → 高级回收与设备复核**. The 54 independent switches in this screen start off. Enabling one allows its manual action. Opening a category, the Quick Settings tile or the automatic monitor does not execute these actions. Advanced actions that can change state require a choice or confirmation. Results stay in local history.
+Open **运存 → 高级回收与设备复核**. The independent switches in this screen start off. Enabling one allows its manual action. Opening a category, the Quick Settings tile or the automatic monitor does not execute these actions. Advanced actions that can change state require a choice or confirmation. Results stay in local history.
 
 | Category | Controls and their scope |
 | --- | --- |
-| File cache (6) | Inspect one selected local document, advise eviction of its clean pages, sync one selected write-authorized document, or use a separate root picker for a regular file under the current user's real Download directory. Whole-file actions sample at most the first 128 MiB. Both pickers also offer a separate action to evict and measure an explicit interval of up to 128 MiB. Android's shared-storage view can accept eviction without evicting the underlying pages. The root picker verifies the backing file's identity. File contents are preserved. |
+| File cache (8) | Inspect one selected local document, advise eviction of its clean pages, sync one selected write-authorized document, or use a separate root picker for a regular file under the current user's real Download directory. Whole-file actions sample at most the first 128 MiB. Both pickers also offer a separate action to evict and measure an explicit interval of up to 128 MiB. Android's shared-storage view can accept eviction without evicting the underlying pages. The root picker verifies the backing file's identity. File contents are preserved. |
 | Cached apps (6) | Select one eligible mapping and request anonymous or file-backed range reclaim, mark the range cold, or request pageout. Choose a 4, 16, 32 or 64 MiB budget. Also available are the Android 11 detailed-memory-report GC request and a read-only LazyFree tally. The range operations require a compatible kernel path. |
-| Kernel and drivers (21) | Probe dentry, generic inode, F2FS inode and ext4 inode allocators, ION, DMA-BUF idle pools and deferred-free queues, Binder, KGSL, per-app GPU accounting, per-app memory cgroups, MGLRU, DAMON, KSM, zRAM idle marking, recompression, writeback and deduplication, Android mmd, physical memory compaction, and locked/CMA accounting. Controls offer an operation only with sufficient interfaces and prerequisites. GPU counters, mmd policy, deduplication settings and locked/CMA are observations. Idle marking releases zero bytes by itself. |
+| Kernel and drivers (22) | Probe dentry, generic inode, F2FS inode and ext4 inode allocators, ION, DMA-BUF idle pools and deferred-free queues, Binder, KGSL, per-app GPU accounting, per-app memory cgroups, MGLRU, DAMON, KSM, zRAM idle marking, recompression, writeback and deduplication, Android mmd, physical memory compaction, and locked/CMA accounting. Controls offer an operation only with sufficient interfaces and prerequisites. GPU counters, mmd policy, deduplication settings and locked/CMA are observations. Idle marking releases zero bytes by itself. |
 | Owner cooperation (14) | The owner can offer managed GC, native allocator purge, object pools, image caches, idle ImageReader buffers (Android 9+), GPU resources, SQLite, discardable private pages, off-screen activities, tabs, WebView renderers, a private worker, or session save and restore. Fallen Leaves implements GC, allocator purge on compatible devices and SQLite for its own process. Other apps must explicitly implement their own operations. Opening an owner's UI can start it. [Cooperation protocol](docs/COOPERATION.md) |
-| Device review (3) | Probe all 21 kernel features, compare before/after/return samples within one boot, or inspect recent HWUI frame times for a selected app’s main process (median and P95). You can mark a starting point and include only completed frames drawn since then; the system retains a bounded frame history. The comparison includes available RAM, zRAM physical use, swap and fault counters, and PSI when available. HWUI may not capture a native game's frames. |
+| Device review (5) | Probe all 22 kernel features, compare before/after/return samples within one boot, or inspect recent HWUI frame times for a selected app’s main process (median and P95). You can mark a starting point and include only completed frames drawn since then; the system retains a bounded frame history. The comparison includes available RAM, zRAM physical use, swap and fault counters, and PSI when available. HWUI may not capture a native game's frames. |
 | Lifecycle (4) | Force-stop a selected cached package, temporarily freeze one cached process through Android when supported, set a rare standby bucket, or suspend an eligible app. Force-stop or suspension can interrupt notifications. Standby and suspension have separate restore actions that remain accessible with their switches off. Restore a suspended app before uninstalling Fallen Leaves so its local recovery record is available. |
 
 On a OnePlus 8T with Android 11 and the Horizon 4.19 kernel, selecting 2 MiB of an 8 MiB synthetic anonymous mapping reduced resident memory by 2 MiB. Data was intact when read back. The root picker evicted the 1,024 resident pages of a 4 MiB disposable download with identical file contents afterward. Those observations apply to the test files and mappings. This device exposed six actionable interfaces among the 19 kernel probes, plus per-app GPU accounting. It did not expose the MGLRU, DAMON or zRAM writeback controls used here. An additional read-only check found no per-buffer DMA-BUF statistics interface or transparent huge-page split control on this build. The integration and safety boundaries follow the [kernel zRAM documentation](https://docs.kernel.org/admin-guide/blockdev/zram.html), [DMA-BUF ownership rules](https://docs.kernel.org/driver-api/dma-buf.html) and [Android mmd lifecycle](https://source.android.com/docs/core/perf/mmd).
@@ -110,7 +125,7 @@ Downloads, saved APKs, photos, chats and other apps' private data are outside th
 
 ## Android versions and display
 
-Version 1.7.0 builds with the Android 17 SDK 37.2, targets API 37 and supports Android 7.0 (API 24) and later. On edge-to-edge systems, each screen uses window insets to place controls clear of system bars, cutouts and the keyboard. The toolbar can wrap on narrow screens and scroll in short landscape windows. System Back returns from an advanced category to the category list. On Android 14 and later, user-started monitoring declares the special-use foreground service type with a persistent Stop action. [Android edge-to-edge layouts](https://developer.android.com/develop/ui/views/layout/edge-to-edge) · [Foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use)
+Version 1.8.0 builds with the Android 17 SDK 37.2, targets API 37 and supports Android 7.0 (API 24) and later. On edge-to-edge systems, each screen uses window insets to place controls clear of system bars, cutouts and the keyboard. The toolbar can wrap on narrow screens and scroll in short landscape windows. System Back returns from an advanced category to the category list. On Android 14 and later, user-started monitoring declares the special-use foreground service type with a persistent Stop action. [Android edge-to-edge layouts](https://developer.android.com/develop/ui/views/layout/edge-to-edge) · [Foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use)
 
 Version 1.5.1 was tested on these official Android emulator images.
 
@@ -134,6 +149,8 @@ python3 tests/test-target.py
 python3 tests/test-kernel-scopes.py
 python3 tests/test-suspension.py
 python3 tests/test-frames.py
+python3 tests/test-game-frames.py
+python3 tests/test-app-measurements.py
 ./tests/test-pools.sh
 ./build.sh
 python3 tests/test-apk-alignment.py build/Fallen-Leaves.apk

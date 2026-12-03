@@ -2,11 +2,71 @@ package dev.pagetrim.app;
 
 import android.system.Os;
 import android.system.OsConstants;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.Locale;
 
 /** zRAM allocation-pool compaction, isolated from unrelated cleanup operations. */
 final class ZramPools {
   private ZramPools() {}
+
+  /** The first three mm_stat fields have the same byte units on old and new kernels. */
+  static String efficiency(boolean root) throws Exception {
+    StringBuilder rows = new StringBuilder();
+    if (root) {
+      rows.append(Root.run("for d in /sys/block/zram[0-9]*; do [ -d \"$d\" ] || continue; "
+          + "stats=; IFS= read -r stats < \"$d/mm_stat\" 2>/dev/null; "
+          + "printf '%s %s\\n' \"${d##*/}\" \"$stats\"; done; :", 10));
+    } else {
+      File[] devices = new File("/sys/block").listFiles(
+          (dir, name) -> name.matches("zram[0-9]+"));
+      if (devices != null) {
+        Arrays.sort(devices);
+        for (File device : devices) {
+          rows.append(device.getName()).append(' ');
+          try (BufferedReader reader = new BufferedReader(new FileReader(new File(device, "mm_stat")))) {
+            String line = reader.readLine();
+            if (line != null) rows.append(line);
+          } catch (IOException | SecurityException ignored) {
+            // Keep the device row so a restricted statistic is visible as unavailable.
+          }
+          rows.append('\n');
+        }
+      }
+    }
+    return formatEfficiency(rows.toString());
+  }
+
+  static String formatEfficiency(String rows) {
+    StringBuilder report = new StringBuilder();
+    for (String row : rows.split("\n")) {
+      String[] fields = row.trim().split("\\s+");
+      if (!fields[0].matches("zram[0-9]+")) continue;
+      if (report.length() > 0) report.append("\n\n");
+      report.append(fields[0]);
+      long original = value(fields, 1), compressed = value(fields, 2), used = value(fields, 3);
+      if (original < 0 || compressed < 0 || used < 0) {
+        report.append(" · 统计不可读或格式不受支持");
+        continue;
+      }
+      report.append("\n原始数据 ").append(MainActivity.fmt(original))
+          .append(" · 压缩数据 ").append(MainActivity.fmt(compressed))
+          .append("\n实际 RAM ").append(MainActivity.fmt(used))
+          .append("\n数据压缩比 ").append(ratio(original, compressed))
+          .append(" · 实际压缩比（原始 / 实占） ").append(ratio(original, used));
+      if (used >= compressed) report.append("\n池开销 ").append(MainActivity.fmt(used - compressed))
+          .append("（含分配开销，可整理量需单独实测）");
+    }
+    return report.length() == 0 ? "当前权限下未发现可读取的 zRAM 设备。" : report.toString();
+  }
+
+  private static String ratio(long original, long denominator) {
+    return denominator > 0 ? String.format(Locale.ROOT, "%.2f∶1", (double) original / denominator)
+        : "无比值（分母为 0）";
+  }
 
   static final class Probe {
     final boolean supported;

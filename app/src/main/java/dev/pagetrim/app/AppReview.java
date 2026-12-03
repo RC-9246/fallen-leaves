@@ -70,11 +70,12 @@ final class AppReview {
   static final class Target {
     final String pkg, label;
     final int uid;
-    final long installed, updated;
+    final long installed, updated, version;
     Target(PackageInfo p, String label) {
       pkg = p.packageName;
       this.label = label;
       uid = p.applicationInfo.uid;
+      version = Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : ((long) p.versionCode & 0xffffffffL);
       installed = p.firstInstallTime;
       updated = p.lastUpdateTime;
     }
@@ -144,6 +145,24 @@ final class AppReview {
       throw new IllegalStateException("目标身份或保护状态已改变，请重新选择。");
     }
     return current;
+  }
+
+  static Target self(Context c) {
+    try {
+      return new Target(c.getPackageManager().getPackageInfo(c.getPackageName(), 0), "落叶");
+    } catch (PackageManager.NameNotFoundException missing) {
+      throw new IllegalStateException("未找到落叶的包信息。", missing);
+    }
+  }
+
+  static void checkMeasurement(Context c, Target target, String scope) {
+    if (!AppMeasurements.scope(scope) || !enabled(c, scope))
+      throw new IllegalStateException("这项测量已关闭。");
+    if (AppMeasurements.HISTORY.equals(scope) && c.getPackageName().equals(target.pkg)) {
+      Target current = self(c);
+      if (target.uid != current.uid || target.version != current.version || target.updated != current.updated)
+        throw new IllegalStateException("落叶已更新，请重新选择。");
+    } else checkTarget(c, target);
   }
 
   static String requestEnd(Context c, Target target) {

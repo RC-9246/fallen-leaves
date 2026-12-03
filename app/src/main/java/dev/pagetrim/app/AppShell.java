@@ -43,11 +43,31 @@ final class AppShell {
   }
 
   static void requireScope(Context c, String scope) {
-    if (Build.VERSION.SDK_INT < 26 || !(MEMORY.equals(scope) || END.equals(scope))
+    if (Build.VERSION.SDK_INT < 26 || !(MEMORY.equals(scope) || END.equals(scope) || AppMeasurements.scope(scope))
         || !AppReview.enabled(c, scope)) throw new IllegalStateException("此 Shizuku 范围未启用。");
   }
 
   static String run(Context c, AppReview.Target target, String scope) throws Exception {
+    return run(c, scope, service -> {
+      AppReview.checkTarget(c, target);
+      String report = MEMORY.equals(scope) ? service.memory(target.pkg, target.uid)
+          : service.requestBackgroundExit(target.pkg, target.uid);
+      return target.label + " · " + target.pkg + "\n" + report;
+    });
+  }
+
+  static String measure(Context c, AppReview.Target target, AppMeasurements.Action action) throws Exception {
+    return run(c, action.scope, service -> {
+      AppReview.checkMeasurement(c, target, action.scope);
+      return service.measure(target.pkg, target.uid, target.version, action.name());
+    });
+  }
+
+  private interface Operation {
+    String read(IAppShell service) throws Exception;
+  }
+
+  private static String run(Context c, String scope, Operation operation) throws Exception {
     requireScope(c, scope);
     IBinder gate = gateway();
     if (!allowed(gate)) throw new IllegalStateException("Shizuku 未授权。");
@@ -64,25 +84,29 @@ final class AppShell {
       }
     };
     Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(new ComponentName(c, AppShellService.class))
-        .daemon(false).processNameSuffix("app_memory").version(1);
+        .daemon(false).processNameSuffix("app_memory").version(2)
+        .tag("memory_" + java.util.UUID.randomUUID().toString());
     boolean bound = false;
     try {
       Shizuku.bindUserService(args, conn);
       bound = true;
       if (!ready.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Shizuku 委托连接超时。");
       IAppShell service = remote.get();
-      if (service == null || gate != gateway() || !allowed(gate)) {
+      if (service == null || !service.asBinder().pingBinder())
+        throw new IllegalStateException("Shizuku 委托进程未能保持连接。");
+      if (gate != gateway() || !allowed(gate)) {
         throw new IllegalStateException("Shizuku 权限或连接已变化，请重新选择。");
       }
       requireScope(c, scope);
-      AppReview.checkTarget(c, target);
-      String report = MEMORY.equals(scope) ? service.memory(target.pkg, target.uid)
-          : service.requestBackgroundExit(target.pkg, target.uid);
-      return target.label + " · " + target.pkg + "\n" + report;
+      return operation.read(service);
     } catch (RemoteException lost) {
       throw new IllegalStateException("Shizuku 连接中断，本次执行结果未知。");
     } finally {
       if (bound) {
+        // Detach our callback before removing the worker. Its delayed death notification must
+        // never invalidate the connection used by the next measurement phase.
+        try { Shizuku.unbindUserService(args, conn, false); }
+        catch (RuntimeException disconnected) { /* The server may have exited. */ }
         try { Shizuku.unbindUserService(args, conn, true); }
         catch (RuntimeException disconnected) { /* A dead server already lost this connection. */ }
       }

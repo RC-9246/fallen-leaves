@@ -11,7 +11,7 @@
 #include <sys/vfs.h>
 #include <unistd.h>
 
-enum operation { INSPECT = 0, EVICT = 1, SYNC_FILE = 2, EVICT_RANGE = 3 };
+enum operation { INSPECT = 0, EVICT = 1, SYNC_FILE = 2, EVICT_RANGE = 3, PROFILE = 4 };
 
 static jlongArray fail(JNIEnv *env, const char *detail, int err) {
     char message[320];
@@ -64,9 +64,9 @@ static int credible(const struct stat *st, const char *fdpath) {
         || (getuid() == geteuid() && getgid() == getegid() && access(fdpath, W_OK) == 0);
 }
 
-#include "file_cache_common.h"
+#include "file_residency.h"
 
-static jlongArray access_file(JNIEnv *env, jint fd, jint mode, jlong requested, jlong length) {
+static jlongArray access_file(JNIEnv *env, jint fd, jint mode, jlong requested, jlong length, int detailed) {
     struct stat before, after;
     if (fstat(fd, &before) < 0) return fail(env, "无法核实文件身份。", errno);
     if (!S_ISREG(before.st_mode) || before.st_size < 0 || lseek(fd, 0, SEEK_CUR) < 0)
@@ -84,6 +84,22 @@ static jlongArray access_file(JNIEnv *env, jint fd, jint mode, jlong requested, 
     const off_t max_sample = LEAF_SAMPLE_LIMIT;
     size_t bytes = before.st_size < max_sample ? (size_t)before.st_size : (size_t)max_sample;
     off_t start = 0;
+    if (mode == PROFILE) {
+        if (storage == 2) return fail(env, "共享存储视图不能证明后端文件驻留。Download 中的文件可以使用 Root 区间分布。", 0);
+        if (!credible(&before, fdpath)) return fail(env, "当前身份无法取得可信的驻留分布。", 0);
+        if (!leaf_profile_window(before.st_size, requested, length, page_size, &start, &bytes))
+            return fail(env, "无法核对所选预览区间。", 0);
+        int64_t values[LEAF_PROFILE_FIELDS];
+        if (!leaf_profile(fd, start, bytes, page_size, detailed, values))
+            return fail(env, "文件系统无法提供完整的驻留分布。", 0);
+        if (fstat(fd, &after) || !leaf_same_stat(&before, &after) || !credible(&after, fdpath))
+            return fail(env, "测量期间文件状态变化，已舍弃此次分布。", 0);
+        jlong wire[LEAF_PROFILE_FIELDS];
+        for (int i = 0; i < LEAF_PROFILE_FIELDS; ++i) wire[i] = values[i];
+        jlongArray result = (*env)->NewLongArray(env, LEAF_PROFILE_FIELDS);
+        if (result) (*env)->SetLongArrayRegion(env, result, 0, LEAF_PROFILE_FIELDS, wire);
+        return result;
+    }
     if (mode == EVICT_RANGE && !leaf_page_range(before.st_size, requested, length, page_size, &start, &bytes))
         return fail(env, "所选区间超出文件、超过 128 MiB 或未包含完整的系统页。", 0);
     jlong result[] = { before.st_size, page_size, (jlong)bytes, -1, -1, 0, storage == 2, start };
@@ -116,12 +132,19 @@ JNIEXPORT jlongArray JNICALL
 Java_dev_pagetrim_app_FilesScope_operate(JNIEnv *env, jclass unused, jint fd, jint mode) {
     (void)unused;
     if (mode < INSPECT || mode > SYNC_FILE) return fail(env, "未知的文件操作。", 0);
-    return access_file(env, fd, mode, 0, 0);
+    return access_file(env, fd, mode, 0, 0, 0);
 }
 
 JNIEXPORT jlongArray JNICALL
 Java_dev_pagetrim_app_FilesScope_operateRange(JNIEnv *env, jclass unused, jint fd,
                                               jlong requested, jlong length) {
     (void)unused;
-    return access_file(env, fd, EVICT_RANGE, requested, length);
+    return access_file(env, fd, EVICT_RANGE, requested, length, 0);
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_dev_pagetrim_app_FilesScope_profileRange(JNIEnv *env, jclass unused, jint fd,
+                                               jlong requested, jlong length, jboolean detailed) {
+    (void)unused;
+    return access_file(env, fd, PROFILE, requested, length, detailed);
 }

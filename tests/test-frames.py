@@ -24,7 +24,7 @@ class StorageController {
  static List<Entry> list(Context c) { throw new AssertionError(); }
 }
 class KernelScopes {
- enum Key { GPU_PROCESS; String label; }
+ enum Key { GPU_PROCESS, MEMCG, MEMCG_ANON; String label; }
  static class Probe { boolean actionable; String detail; }
  static Probe probe(Context c, Key k) { throw new AssertionError(); }
 }

@@ -70,6 +70,15 @@ def main():
                                (str(len(contents)), '4096'), ('0', str(129 * unit)),
                                ('9223372036854775808', '4096')):
             assert invoke('evict-range', parent, item[1], item[3], offset, length, check=False).returncode
+        for operation in ('profile-range', 'profile-detailed'):
+            fields = invoke(operation, parent, item[1], item[3], str(unit - 1), str(unit + 2)).stdout.split()
+            assert len(fields) == 17 and fields[0] == 'PROFILE'
+            start, span, page, *stats = map(int, fields[1:])
+            assert start == unit - page and start + span == 2 * unit + 1
+            counts = stats[5:]
+            assert min(counts) >= 0 and sum(counts) == (span + page - 1) // page
+            assert stats[:5] == [-1] * 5 or (operation == 'profile-detailed' and min(stats[:5]) >= 0)
+        # Repeated previews must leave both selected and neighbouring pages resident.
         # Inward alignment must discard neither of the two adjacent partially selected pages.
         ranged = invoke('evict-range', parent, item[1], item[3], str(unit - 1), str(unit + 2)).stdout.split()
         assert ranged[0] == 'RANGE'
@@ -95,10 +104,12 @@ def main():
         assert shell('stat -c %s ' + folder + '/file', root=True).stdout.strip() == str(size)
         assert invoke('evict', parent, 'link'.encode().hex(), item[3], check=False).returncode
         assert invoke('evict-range', parent, 'link'.encode().hex(), item[3], '0', str(unit), check=False).returncode
+        assert invoke('profile-detailed', parent, 'link'.encode().hex(), item[3], '0', str(unit), check=False).returncode
         assert invoke('list', parent + '/2e2e', '-', check=False).returncode
         shell(f'cd {folder} && mv file original && cp {data}/bytes file', root=True)
         assert invoke('evict', parent, item[1], item[3], check=False).returncode
         assert invoke('evict-range', parent, item[1], item[3], '0', str(unit), check=False).returncode
+        assert invoke('profile-range', parent, item[1], item[3], '0', str(unit), check=False).returncode
         shell(f'cd {folder}/pages && i=96; while [ "$i" -ge 1 ]; do touch "p$i"; i=$((i-1)); done'
               ' && ln -s p1 z-last-link', root=True)
         sub = parent + '/' + 'pages'.encode().hex()

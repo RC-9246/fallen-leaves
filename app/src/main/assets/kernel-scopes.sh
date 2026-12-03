@@ -313,7 +313,11 @@ memcg() {
   mount=$(awk '$4=="/" {for(i=7;i<NF;i++) if($i=="-" && $(i+1)=="cgroup2"){print $5;exit}}' /proc/self/mountinfo)
   case "$mount" in /sys/fs/cgroup|/dev/*|/sys/fs/cgroup/*) ;; *) info '未识别到可核验的 cgroup v2 挂载点。';; esac
   grep -qw memory "$mount/cgroup.controllers" || info 'cgroup v2 未提供 memory 控制器。'
-  ready '内核已提供 memory 控制器。选择应用后核验其独占叶组和 memory.reclaim。'
+  if [ "$scope" = MEMCG_ANON ]; then
+    ready '已识别 memory 控制器。选择缓存应用后核验独占叶组与仅匿名页参数。'
+  else
+    ready '内核已提供 memory 控制器。选择应用后核验其独占叶组和 memory.reclaim。'
+  fi
   set +f
   set -- $pids; first=$1
   cg=$(awk -F: '$1==0 && $2=="" {print $3}' "/proc/$first/cgroup")
@@ -340,11 +344,24 @@ memcg() {
   }
   before=$(readn memory.current); swap0=$(readn memory.swap.current)
   is_leaf_group || info '目标叶组或缓存进程身份发生变化。'
-  if (printf '%s\n' "$budget" > memory.reclaim) 2>/dev/null; then disposition='内核已受理'; complete=1
+  request=$budget
+  if [ "$scope" = MEMCG_ANON ]; then
+    # Zero-byte requests validate the parser without reclaiming any pages. A
+    # permissive legacy parser accepting arbitrary suffixes is ineligible.
+    if (printf '%s\n' '0 swappiness=invalid' > memory.reclaim) 2>/dev/null ||
+       ! (printf '%s\n' '0 swappiness=max' > memory.reclaim) 2>/dev/null; then
+      info '该内核未能核验仅匿名页参数，已跳过。'
+    fi
+    is_leaf_group || info '参数核验后目标叶组或缓存进程身份发生变化。'
+    request="$budget swappiness=max"
+  fi
+  if (printf '%s\n' "$request" > memory.reclaim) 2>/dev/null; then disposition='内核已受理'; complete=1
   else disposition='内核未完整受理请求，部分页可能已回收'; complete=0; fi
   after=$(readn memory.current); swap1=$(readn memory.swap.current)
   is_leaf_group || partial_result "$disposition $budget B。之后组成员或状态变化，结果不可比较。"
-  report="$disposition $budget B。组计费内存 $before → $after B，组交换 $swap0 → $swap1 B。"
+  mode='内存组回收'
+  [ "$scope" != MEMCG_ANON ] || mode='仅匿名页回收'
+  report="$mode · $disposition $budget B。组计费内存 $before → $after B，组交换 $swap0 → $swap1 B。"
   [ "$complete" = 1 ] || partial_result "$report"
   done_result "$report"
 }
@@ -353,7 +370,7 @@ case "$scope" in
   DENTRY|INODE|F2FS_INODE|EXT4_INODE) slub;;
   ION_POOL|DMABUF_POOL|DMABUF_DEFERRED|BINDER_POOL|KGSL_POOL) driver_pool;;
   GPU_PROCESS) gpu_process;;
-  MEMCG) memcg;;
+  MEMCG|MEMCG_ANON) memcg;;
   MGLRU) mglru;;
   DAMON|KSM) trial;;
   ZRAM_MARK_IDLE|ZRAM_RECOMPRESS|ZRAM_WRITEBACK|ZRAM_DEDUP) zram_scope;;

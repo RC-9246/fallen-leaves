@@ -7,6 +7,12 @@ public final class ZramPoolTest {
     ZramPools.Result zero = ZramPools.renderResult("zram0 DONE 4000 2 4000 2\nzram1 IDLE", true, 4096);
     check(!zero.partial && zero.text.contains("增加 0 页") && zero.text.contains("减少 0 B"));
 
+    String stats = ZramPools.formatEfficiency("zram0 194306048 64182375 67809280 0 0 0 0\n"
+        + "zram1 0 0 0\nzram2 -1 X\nzram3\ninvalid error");
+    check(stats.contains("3.03∶1") && stats.contains("2.87∶1") && stats.contains("3626905 B"));
+    check(stats.contains("无比值") && stats.contains("zram3 · 统计不可读") && !stats.contains("NaN"));
+    check(ZramPools.formatEfficiency("").contains("未发现"));
+
     String done = "zram0 DONE 12000 1 8000 2\n";
     for (String bad : new String[]{"zram1 REJECTED", "zram2 DONE 3000 2 2000 1",
         "zram3 DONE ? ? ? ?", "zram4 CHANGED"}) {

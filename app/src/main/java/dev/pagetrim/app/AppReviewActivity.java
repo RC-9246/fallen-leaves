@@ -27,7 +27,7 @@ public final class AppReviewActivity extends Activity {
   private LinearLayout body;
   private TextView status;
   private Bundle pending;
-  private boolean busy, visible, waitingForGrant, returningFromDetails;
+  private boolean busy, visible, waitingForGrant, returningFromDetails, finishingMeasurement;
 
   private final rikka.shizuku.Shizuku.OnRequestPermissionResultListener shellPermission = (code, grant) -> {
     if (code == AppShell.PERMISSION && !isFinishing() && !isDestroyed()) status.setText(
@@ -74,6 +74,12 @@ public final class AppReviewActivity extends Activity {
         "选择应用读取运存", shellSupported, () -> chooseShell(AppShell.MEMORY));
     control(AppShell.END, "Shizuku · 请求结束所选应用后台进程", "Android 8 起，仅手动执行。由系统判断哪些后台进程可结束，下次打开应用可能需要冷启动。",
         "选择应用请求退出", shellSupported, () -> chooseShell(AppShell.END));
+    control(AppMeasurements.BREAKDOWN, "查看进程内存构成", "落叶自身可直接查看。通过 Root 或 Shizuku 可查看选定应用的主进程和私有进程。",
+        "选择应用和读取权限", true, () -> measurement(AppMeasurements.BREAKDOWN));
+    control(AppMeasurements.HISTORY, "查看指定应用历史内存", "读取 Android 为当前应用版本积累的 PSS、USS、RSS 和采样数。",
+        "查看系统历史样本", true, () -> measurement(AppMeasurements.HISTORY));
+    control(AppMeasurements.RETURN, "测量指定应用切回代价", "对照三阶段包名主进程的内存与缺页次数。可选择从桌面入口切回应用并记录启动计时。",
+        "开始或继续对照", true, () -> measurement(AppMeasurements.RETURN));
     status = new TextView(this);
     status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
     body.addView(status);
@@ -131,13 +137,18 @@ public final class AppReviewActivity extends Activity {
 
   @Override protected void onDestroy() {
     rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shellPermission);
-    worker.shutdownNow();
+    if (finishingMeasurement) worker.shutdown(); else worker.shutdownNow();
     super.onDestroy();
   }
 
   private <T> void task(String progress, Callable<T> read, Consumer<T> finish) {
+    task(progress, read, finish, false);
+  }
+
+  private <T> void task(String progress, Callable<T> read, Consumer<T> finish, boolean keepReport) {
     if (busy) return;
     busy = true;
+    finishingMeasurement = keepReport;
     status.setText(progress);
     worker.execute(() -> {
       try {
@@ -145,8 +156,9 @@ public final class AppReviewActivity extends Activity {
         runOnUiThread(() -> {
           if (isDestroyed() || isFinishing()) return;
           busy = false;
+          finishingMeasurement = false;
           status.setText("");
-          if (visible) {
+          if (visible || keepReport) {
             try { finish.accept(value); } catch (RuntimeException e) { failure(e); }
           }
         });
@@ -154,6 +166,7 @@ public final class AppReviewActivity extends Activity {
         runOnUiThread(() -> {
           if (isDestroyed() || isFinishing()) return;
           busy = false;
+          finishingMeasurement = false;
           failure(e);
         });
       }
@@ -310,6 +323,86 @@ public final class AppReviewActivity extends Activity {
                 .setNegativeButton("取消", null).show();
           }).setNegativeButton("取消", null).show();
     });
+  }
+
+  private void measurement(String scope) {
+    if (!AppReview.enabled(this, scope)) return;
+    List<String> choices = new ArrayList<>();
+    if (AppMeasurements.BREAKDOWN.equals(scope)) choices.add("查看落叶自身 · 普通权限");
+    if (AppMeasurements.RETURN.equals(scope)) choices.add("查看本机保存的对照结果");
+    if (Build.VERSION.SDK_INT >= 26) choices.add("Shizuku · 选择应用");
+    choices.add("Root · 选择应用");
+    new AlertDialog.Builder(this).setTitle("选择测量方式")
+        .setItems(choices.toArray(new String[0]), (dialog, i) -> {
+          if (!AppReview.enabled(this, scope)) return;
+          String choice = choices.get(i);
+          if (choice.startsWith("查看")) {
+            task("正在读取…", () -> {
+              if (!AppReview.enabled(this, scope)) throw new IllegalStateException("测量已关闭。");
+              return scope.equals(AppMeasurements.RETURN) ? ReturnStudy.current(this) : AppMeasurements.local();
+            }, this::showMeasurement);
+            return;
+          }
+          boolean root = choice.startsWith("Root");
+          try {
+            if (!root && !AppShell.authorize()) {
+              status.setText("等待 Shizuku 授权，授权后请再次选择应用。"); return;
+            }
+          } catch (Exception unavailable) { failure(unavailable); return; }
+          task("正在列出可测量的应用…", () -> {
+            List<AppReview.Target> targets = AppReview.eligibleTargets(this);
+            if (scope.equals(AppMeasurements.HISTORY)) targets.add(0, AppReview.self(this));
+            return targets;
+          }, targets -> {
+            if (!AppReview.enabled(this, scope)) return;
+            if (targets.isEmpty()) { status.setText("没有符合条件的用户应用。"); return; }
+            String[] names = new String[targets.size()];
+            for (int j = 0; j < names.length; j++)
+              names[j] = targets.get(j).label + " · " + targets.get(j).pkg;
+            new AlertDialog.Builder(this).setTitle("选择要测量的应用").setItems(names,
+                (d, j) -> measurementOptions(scope, targets.get(j), root)).setNegativeButton("取消", null).show();
+          });
+        }).setNegativeButton("取消", null).show();
+  }
+
+  private void measurementOptions(String scope, AppReview.Target target, boolean root) {
+    if (!AppReview.enabled(this, scope)) return;
+    if (scope.equals(AppMeasurements.RETURN)) {
+      String[] choices = {"动作前 · 开始对照组（不回收）", "动作前 · 开始回收组（自行执行所选回收）",
+          "动作后 · 保存第二次采样", "切回后 · 只读当前状态", "切回并计时 · 打开目标应用"};
+      new AlertDialog.Builder(this).setTitle(target.label + " · 选择阶段").setItems(choices, (d, i) -> {
+        Runnable measure = () -> task("正在采集，结果将保存到本机…", () ->
+            ReturnStudy.take(getApplicationContext(), target, root, i < 2 ? 0 : i == 2 ? 1 : 2,
+                i == 4, i == 1), this::showMeasurement, true);
+        if (i < 2 || i == 4) {
+          new AlertDialog.Builder(this).setTitle(choices[i])
+              .setMessage(target.pkg + (i < 2 ? "\n本次采样将作为新一组的起点，替换当前进行中的对照。"
+                  : "\n将通过桌面入口切回应用，采样完成后可返回落叶看结果。"))
+              .setPositiveButton("继续", (dlg, w) -> measure.run()).setNegativeButton("取消", null).show();
+        } else measure.run();
+      }).setNegativeButton("取消", null).show();
+    } else if (scope.equals(AppMeasurements.HISTORY)) {
+      new AlertDialog.Builder(this).setTitle(target.label + " · 查询时间")
+          .setItems(new String[]{"最近 3 小时", "最近 24 小时"}, (d, i) -> readMeasurement(target, root,
+              i == 0 ? AppMeasurements.Action.THREE_HOURS : AppMeasurements.Action.DAY))
+          .setNegativeButton("取消", null).show();
+    } else readMeasurement(target, root, AppMeasurements.Action.CATEGORIES);
+  }
+
+  private void readMeasurement(AppReview.Target target, boolean root, AppMeasurements.Action action) {
+    task("正在读取选定应用…", () -> {
+      AppReview.checkMeasurement(this, target, action.scope);
+      String result = root ? AppMeasurements.run(AppMeasurements::rootRead, action, target.pkg, target.uid, target.version)
+          : AppShell.measure(this, target, action);
+      AppReview.checkMeasurement(this, target, action.scope);
+      return target.label + " · " + target.pkg + "\n" + result;
+    }, this::showMeasurement);
+  }
+
+  private void showMeasurement(String result) {
+    status.setText(result);
+    if (visible) new AlertDialog.Builder(this).setTitle("测量结果").setMessage(result)
+        .setPositiveButton("完成", null).show();
   }
 
   private void selectTarget() {

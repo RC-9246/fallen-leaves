@@ -232,4 +232,20 @@ with tempfile.TemporaryDirectory() as temp:
     call("MEMCG", run=True, prelude=cohort, want="DONE")
     assert request.read_text() == "1048576\n"
 
+    # The anon-only ABI accepts a zero-byte valid request, rejects unknown tokens,
+    # and must never silently fall through to the legacy memory.reclaim payload.
+    assert "核验" in call("MEMCG_ANON", prelude=cohort, want="READY")
+    call("MEMCG_ANON", run=True, prelude=cohort, want="INFO")
+    assert request.read_text() == "0 swappiness=invalid\n"
+    old = """printf() { case "$2" in *swappiness=*) return 1;; esac; command printf "$@"; }"""
+    call("MEMCG_ANON", run=True, prelude=cohort+"\n"+old, want="INFO")
+    assert request.read_text() == ""
+    supported = """printf() { case "$2" in "0 swappiness=invalid") return 1;; esac; command printf "$@"; }"""
+    assert "仅匿名页" in call("MEMCG_ANON", run=True, prelude=cohort+"\n"+supported, want="DONE")
+    assert request.read_text() == "1048576 swappiness=max\n"
+    members.write_text("101\n101\n")
+    request.write_text("untouched")
+    call("MEMCG_ANON", run=True, prelude=cohort+"\n"+supported, want="INFO")
+    assert request.read_text() == "untouched"
+
 print("Kernel scope fixtures passed: SLUB, ION, DMA-BUF pools and deferred free, Binder, MGLRU, zRAM limits, KSM restore and exclusive memcg.")

@@ -1,6 +1,13 @@
 # 内存工具对照与实测
 
-以落叶 1.7.0 为基准，复核于 2026 年 12 月 2 日。比较口径是一个动作处理了哪些资源、谁有权执行、执行后能测到什么。同一个「清理」按钮，可能意味着逐出干净文件页、结束进程、删除磁盘文件，或仅显示读数。
+以下对照保留了 1.7.0 的实测条件，并在 1.8.0 补充了文件区间、进程和游戏图层的测量。比较口径是一个动作处理了哪些资源、谁有权执行、执行后能测到什么。同一个「清理」按钮，可能意味着逐出干净文件页、结束进程、删除磁盘文件，或仅显示读数。
+
+## 1.8.0 的扩展
+
+- 文件选区可按最多八段预览驻留分布。具备所需权限与接口时还可读取脏页和回写页。与 util-linux 的 fincore 一样，读数取决于内核和文件权限。页是否驻留只表示采样当时的状态。[fincore 源码](https://github.com/util-linux/util-linux/blob/master/misc-utils/fincore.c)
+- 游戏可以使用独立的 SurfaceFlinger 图层测量，与已有的 HWUI 界面帧测量分开。结果给出采样数量和实际呈现间隔。小样本不能支持稳定的高分位估计。[Android 游戏帧率说明](https://developer.android.com/games/optimize/framerate) · [DroidPerf 项目](https://github.com/fortifying/DroidPerf)
+- 系统支持时，可为缓存应用的独占内存组设置只针对匿名页的回收预算。这项按组控制的操作与旧版本的逐进程映射回收各有开关。[Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)
+
 
 | 类别与代表 | 执行条件和实际结果 | 落叶覆盖到哪里 |
 | --- | --- | --- |

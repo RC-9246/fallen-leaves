@@ -49,10 +49,12 @@ public final class ScopeActivity extends Activity {
 
   private enum Feature {
     INSPECT(Group.FILE, "查看文件驻留", "只读观察。同一文件最多统计开头 128 MiB；权限不足时标为未知。"),
+    FILE_PROFILE(Group.FILE, "查看文件区间驻留分布", "只读查看所选区间的驻留比例，可选读脏页、回写及逐出计数。共享存储视图可能无法观测后端。"),
     EVICT(Group.FILE, "逐出选中文件的缓存", "仅向内核建议逐出此文件的干净页，之后再读可能需要访问存储。"),
     FILE_INTERVAL(Group.FILE, "逐出选中文件的指定区间", "选择一个本机文档，以 KiB 指定范围。仅向内核建议逐出其中完整的文件页，再次读取可能变慢。"),
     SYNC(Group.FILE, "单独写回选中文件", "需要文档写授权，仅同步已有数据，不截断文件。可能增加存储 I/O。"),
     ROOT_FILE(Group.FILE, "真实下载目录文件页 · Root", "从当前用户的真实 Download 目录重新选择普通文件，直接对该文件描述符核验和逐出。"),
+    ROOT_FILE_PROFILE(Group.FILE, "下载文件区间驻留分布 · Root", "检查当前用户 Download 中实际文件的缓存分布。可选读取内核支持的 cachestat 明细。"),
     ROOT_FILE_INTERVAL(Group.FILE, "逐出下载文件的指定区间 · Root", "在实际 Download 目录中选择文件与区间，核对后端身份，并测量该区间的驻留变化。"),
     RANGE_ANON(TargetReclaim.Mode.RANGE_ANON, "分段回收私有匿名页", "选择一个内核列出的私有匿名映射，分批尝试换出。"),
     RANGE_FILE(TargetReclaim.Mode.RANGE_FILE, "分段回收文件映射", "仅选择当前无脏页、匿名副本及交换页的可重读文件映射，每批重查。"),
@@ -71,6 +73,7 @@ public final class ScopeActivity extends Activity {
     KGSL_POOL(KernelScopes.Key.KGSL_POOL),
     GPU_PROCESS(KernelScopes.Key.GPU_PROCESS),
     MEMCG(KernelScopes.Key.MEMCG),
+    MEMCG_ANON(KernelScopes.Key.MEMCG_ANON),
     MGLRU(KernelScopes.Key.MGLRU),
     DAMON(KernelScopes.Key.DAMON),
     KSM(KernelScopes.Key.KSM),
@@ -96,6 +99,8 @@ public final class ScopeActivity extends Activity {
     PRIVATE_WORKER_EXIT(Cooperative.Scope.PRIVATE_WORKER_EXIT, "退出独占后台子进程", "由应用确认子进程归属、依赖和可恢复性。"),
     SAVE_SESSION(Cooperative.Scope.SAVE_SESSION, "保存应用会话", "由资源所有者保存可恢复状态；外部 GPU 和服务资源需要宿主支持。"),
     RESTORE_SESSION(Cooperative.Scope.RESTORE_SESSION, "恢复应用会话", "由同一所有者恢复它保存的会话。"),
+    ZRAM_EFFICIENCY(Group.REVIEW, "查看 zRAM 实际压缩效率", "按设备查看原始数据、压缩后数据与实际 RAM 用量。可先用普通权限读取。"),
+    GAME_FRAMES(Group.REVIEW, "测量游戏呈现帧间隔", "按游戏图层进行限时采样。需要 Root。"),
     AUDIT(Group.REVIEW, "复核内核接口", "读取设备当前状态并列出每一项支持条件。"),
     SNAPSHOT(Group.REVIEW, "对照三阶段运存", "手动采集动作前、动作后和切回后的整机运存、换页、缺页及可用的 PSI。"),
     FRAMES(Group.REVIEW, "查看应用帧时长", "可查看近期 HWUI 帧或只统计标记起点后绘制的帧，显示中位数和 P95。"),
@@ -258,7 +263,7 @@ public final class ScopeActivity extends Activity {
     if (group == null) {
       body.addView(text("所有新增开关默认关闭。打开后仍需手动选择并执行。", 15, false));
       for (Group g : Group.values()) {
-        if (rootless && g != Group.FILE && g != Group.COOP) continue;
+        if (rootless && g != Group.FILE && g != Group.COOP && g != Group.REVIEW) continue;
         Button b =
             button(
                 g.title,
@@ -275,7 +280,11 @@ public final class ScopeActivity extends Activity {
         body.addView(button("恢复待机分组", v -> restore(false)));
         body.addView(button("解除应用挂起", v -> restore(true)));
       }
-      for (Feature f : Feature.values()) if (f.group == group && !(rootless && (f == Feature.ROOT_FILE || f == Feature.ROOT_FILE_INTERVAL))) row(f);
+      for (Feature f : Feature.values()) {
+        if (f.group != group) continue;
+        if (rootless && (rootFile(f) || (group == Group.REVIEW && f != Feature.ZRAM_EFFICIENCY))) continue;
+        row(f);
+      }
     }
     final int y = scrollY;
     scroll.post(() -> scroll.scrollTo(0, y));
@@ -388,7 +397,7 @@ public final class ScopeActivity extends Activity {
 
   private void showResult(Feature f, String detail) {
     if (AppAppearance.showResults(this)
-        || f == Feature.INSPECT
+        || f == Feature.INSPECT || fileProfile(f)
         || f == Feature.LAZY_FREE
         || f.group == Group.REVIEW) message(f.title, detail);
     else {
@@ -397,9 +406,21 @@ public final class ScopeActivity extends Activity {
     }
   }
 
+  private static boolean rootFile(Feature f) {
+    return f == Feature.ROOT_FILE || f == Feature.ROOT_FILE_INTERVAL || f == Feature.ROOT_FILE_PROFILE;
+  }
+
+  private static boolean fileProfile(Feature f) {
+    return f == Feature.FILE_PROFILE || f == Feature.ROOT_FILE_PROFILE;
+  }
+
+  private static boolean memcg(Feature f) {
+    return f == Feature.MEMCG || f == Feature.MEMCG_ANON;
+  }
+
   private void begin(Feature f) {
     if (!enabled(f) || working) return;
-    if (f == Feature.ROOT_FILE || f == Feature.ROOT_FILE_INTERVAL) {
+    if (rootFile(f)) {
       chooseRootFile(f, "");
       return;
     }
@@ -412,7 +433,7 @@ public final class ScopeActivity extends Activity {
         pending = f;
         startActivityForResult(
             f == Feature.SYNC ? FilesScope.syncIntent()
-                : FilesScope.pickIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, f != Feature.FILE_INTERVAL), DOCUMENT);
+                : FilesScope.pickIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, f != Feature.FILE_INTERVAL && !fileProfile(f)), DOCUMENT);
       } catch (RuntimeException ex) {
         pending = null;
         message(f.title, "系统文件选择器不可用。");
@@ -430,10 +451,10 @@ public final class ScopeActivity extends Activity {
             if (p.actionable)
               d.setNegativeButton("取消", null)
                   .setPositiveButton(
-                      (f == Feature.MEMCG || f == Feature.GPU_PROCESS) ? "选择缓存应用" : "执行",
+                      (memcg(f) || f == Feature.GPU_PROCESS) ? "选择缓存应用" : "执行",
                       (a, b) -> {
                         if (!enabled(f)) return;
-                        if (f == Feature.MEMCG || f == Feature.GPU_PROCESS) chooseTarget(f);
+                        if (memcg(f) || f == Feature.GPU_PROCESS) chooseTarget(f);
                         else record(f, () -> KernelScopes.run(this, f.kernel));
                       });
             else d.setPositiveButton("完成", null);
@@ -468,6 +489,9 @@ public final class ScopeActivity extends Activity {
                   (d, i) -> {
                     RootFileCache.Entry entry = entries.get(i);
                     if (entry.directory) chooseRootFile(f, entry.child);
+                    else if (f == Feature.ROOT_FILE_PROFILE)
+                      chooseFileRange(f, entry.displayPath(), entry.size,
+                          range -> record(f, () -> RootFileCache.profile(this, entry, range, cacheDetails(f))));
                     else if (f == Feature.ROOT_FILE_INTERVAL)
                       chooseFileRange(f, entry.displayPath(), entry.size,
                           range -> record(f, () -> RootFileCache.evict(this, entry, range)));
@@ -496,19 +520,37 @@ public final class ScopeActivity extends Activity {
     return edit;
   }
 
+  private boolean cacheDetails(Feature f) {
+    return prefs.getBoolean(f.name() + "_cachestat", false);
+  }
+
   private void chooseFileRange(Feature f, String name, long size, Done<FilePageRange> apply) {
     if (!enabled(f)) return;
+    if (size == 0) {
+      message(f.title, "空文件，驻留 0 页。");
+      return;
+    }
     ScrollView pane = new ScrollView(this);
     LinearLayout form = new LinearLayout(this);
     form.setOrientation(LinearLayout.VERTICAL);
     form.setPadding(dp(20), dp(8), dp(20), dp(8));
     pane.addView(form);
     form.addView(text(name + " · " + MainActivity.fmt(size), 16, true));
-    form.addView(text("以 0 为起点。单次最多 131072 KiB。到文件末尾为止，仅处理区间内完整的系统页。", 14, false));
+    form.addView(text(fileProfile(f)
+        ? "以 0 为起点，单次最多 131072 KiB。按系统页展示各段的驻留情况，包含区间边缘页。"
+        : "以 0 为起点。单次最多 131072 KiB。到文件末尾为止，仅处理区间内完整的系统页。", 14, false));
+    if (fileProfile(f)) {
+      Switch details = new Switch(this);
+      details.setText("读取 cachestat 明细（内核支持时）");
+      details.setMinHeight(dp(48));
+      details.setChecked(cacheDetails(f));
+      details.setOnCheckedChangeListener((v, on) -> prefs.edit().putBoolean(f.name() + "_cachestat", on).apply());
+      form.addView(details);
+    }
     EditText start = rangeInput(form, "起点（KiB）", "0");
-    EditText length = rangeInput(form, "长度（KiB）", Long.toString(Math.min(4096, Math.max(1, size / 1024))));
+    EditText length = rangeInput(form, "长度（KiB）", Long.toString(Math.min(4096, 1 + (size - 1) / 1024)));
     AlertDialog dialog = new AlertDialog.Builder(this).setTitle(f.title).setView(pane)
-        .setNegativeButton("取消", null).setPositiveButton("下一步", null).show();
+        .setNegativeButton("取消", null).setPositiveButton(fileProfile(f) ? "查看分布" : "下一步", null).show();
     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
       FilePageRange range;
       try {
@@ -522,11 +564,25 @@ public final class ScopeActivity extends Activity {
         return;
       }
       dialog.dismiss();
-      confirm(f, name + "\n" + range.requested(), () -> apply.accept(range));
+      if (fileProfile(f)) {
+        if (enabled(f)) apply.accept(range);
+      } else confirm(f, name + "\n" + range.requested(), () -> apply.accept(range));
     });
   }
 
   private void review(Feature f) {
+    if (f == Feature.ZRAM_EFFICIENCY) {
+      if (rootless) record(f, () -> ZramPools.efficiency(false));
+      else new AlertDialog.Builder(this).setTitle(f.title)
+          .setItems(new String[]{"以普通权限读取", "以 Root 读取"}, (d, i) ->
+              record(f, () -> ZramPools.efficiency(i == 1)))
+          .setNegativeButton("取消", null).show();
+      return;
+    }
+    if (f == Feature.GAME_FRAMES) {
+      GameFrames.open(this, () -> enabled(f));
+      return;
+    }
     if (f == Feature.AUDIT) {
       record(f, () -> DeviceReview.capabilities(this));
       return;
@@ -625,14 +681,14 @@ public final class ScopeActivity extends Activity {
       record(f, () -> KernelScopes.gpuStats(this, a));
       return;
     }
-    if (f == Feature.MEMCG) {
+    if (memcg(f)) {
       budget(
           f,
           n ->
               confirm(
                   f,
                   a.pkg + " · " + n + " MiB",
-                  () -> record(f, () -> KernelScopes.runMemcg(this, a, n))));
+                  () -> record(f, () -> KernelScopes.runMemcg(this, a, n, f.kernel))));
       return;
     }
     if (f.target != null && TargetReclaim.isRange(f.target)) {
@@ -836,16 +892,17 @@ public final class ScopeActivity extends Activity {
         }
       }
       if (selection.isEmpty()) return;
-      boolean single = f == Feature.SYNC || f == Feature.FILE_INTERVAL;
+      boolean single = f == Feature.SYNC || f == Feature.FILE_INTERVAL || fileProfile(f);
       if (selection.size() > MAX_DOCUMENTS || (single && selection.size() != 1)) {
         message(f.title, single ? "这项操作一次请选择一个文件。" : "一次最多选择 32 个文件，请重新选择。");
         return;
       }
       List<Uri> files = new ArrayList<>(selection);
-      if (f == Feature.FILE_INTERVAL) {
+      if (f == Feature.FILE_INTERVAL || fileProfile(f)) {
         work("核对所选文件", () -> FilesScope.previewRange(this, files.get(0)),
             file -> chooseFileRange(f, file.name, file.stat.st_size,
-                range -> record(f, () -> FilesScope.runRange(this, file, range))));
+                range -> record(f, () -> fileProfile(f) ? FilesScope.profile(this, file, range, cacheDetails(f))
+                    : FilesScope.runRange(this, file, range))));
         return;
       }
       Runnable run = () -> record(f, () -> runDocuments(f, files));
