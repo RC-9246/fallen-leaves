@@ -1,14 +1,33 @@
-# Fallen Leaves · 落叶
+<h1 align="center"><img src="docs/readme/fallen-leaves-icon.svg" alt="Fallen Leaves app icon" width="52" height="52"> Fallen Leaves · 落叶</h1>
+<p align="center">
+  <sub>See where your Android memory goes before deciding what to reclaim.</sub>
+</p>
+<hr>
 
-<img src="docs/readme/fallen-leaves-icon.svg" alt="Fallen Leaves app icon" width="52" height="52">
+<p align="center">Fallen Leaves is an offline RAM diagnostic tool. Read available memory, file cache, swap and memory pressure where the kernel exposes it. Start without root; grant extra access only for the specific tools you need.</p>
 
-**See where your Android memory goes before deciding what to reclaim.** Fallen Leaves is an offline RAM diagnostic tool. Read available memory, file cache, swap and memory pressure where the kernel exposes it. Start without root; grant extra access only for the specific tools you need.
+<p align="center">
+  <a><b>Android 7.0+</b> for the basic app · <b>Simplified Chinese UI</b></a>
+</p>
 
-**[Download signed APK · 1.8.4](https://github.com/RC-9246/fallen-leaves/releases/download/v1.8.4/Fallen-Leaves-1.8.4.apk)** · [Release notes and source](https://github.com/RC-9246/fallen-leaves/releases/tag/v1.8.4) · [SHA-256](https://github.com/RC-9246/fallen-leaves/releases/download/v1.8.4/SHA256SUMS) · [简体中文](README.zh-CN.md)
+<p align="center">
+  <a>[</a><a href="https://github.com/RC-9246/fallen-leaves/releases/download/v1.8.4/Fallen-Leaves-1.8.4.apk">Download signed APK · 1.8.4</a>] · 
+  [<a href="https://github.com/RC-9246/fallen-leaves/releases/tag/v1.8.4">Release notes and source</a>] · 
+  [<a href="https://github.com/RC-9246/fallen-leaves/releases/download/v1.8.4/SHA256SUMS">SHA-256</a>]
+  <br><br>
+  [<a><ins>English</ins></a>] [<a href="README.zh-CN.md">简体中文</a>]
+</p>
 
-**Android 7.0+** for the basic app · **Simplified Chinese UI** · [MIT](LICENSE)
+<p align="center">
+  <a href="https://github.com/RC-9246/fallen-leaves/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat" alt="LICENSE"></a>
+  <a><img src="https://img.shields.io/badge/ui_language-Simplified_Chinese-red?style=flat" alt="UI LANGUAGE"></a>
+  <a><img src="https://img.shields.io/badge/Android%207.0%2B-blue?style=flat" alt="Android 7.0+"></a>
+</p>
+<br><br>
 
 **Jump to:** [Why Fallen Leaves?](#why) · [Permissions](#access) · [First run](#first-run) · [Device evidence](#device-evidence) · [Build and test](#build-and-test)
+
+<br>
 
 <a id="why"></a>
 
