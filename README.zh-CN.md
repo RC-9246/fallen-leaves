@@ -1,14 +1,33 @@
-# Fallen Leaves · 落叶
+<h1 align="center"><img src="docs/readme/fallen-leaves-icon.svg" alt="Fallen Leaves app icon" width="52" height="52"> Fallen Leaves · 落叶</h1>
+<p align="center">
+  <sub>先看 Android 运存用在哪，再决定要不要回收</sub>
+</p>
+<hr>
 
-<img src="docs/readme/fallen-leaves-icon.svg" alt="落叶 App 图标" width="52" height="52">
+<p align="center">落叶是一款离线运存诊断工具，可以查看可用运存、文件页缓存、交换区，以及内核提供的内存压力。先免 Root 使用；只有某项操作需要时才单独授权。</p>
 
-**先看 Android 运存用在哪，再决定要不要回收。** 落叶是一款离线运存诊断工具，可以查看可用运存、文件页缓存、交换区，以及内核提供的内存压力。先免 Root 使用；只有某项操作需要时才单独授权。
+<p align="center">
+  <a><b>基础功能支持 Android 7.0+</b> · <b>简体中文界面</b></a>
+</p>
 
-**[下载签名 APK · 1.8.4](https://github.com/RC-9246/fallen-leaves/releases/download/v1.8.4/Fallen-Leaves-1.8.4.apk)** · [发行说明与源码包](https://github.com/RC-9246/fallen-leaves/releases/tag/v1.8.4) · [SHA-256 校验](https://github.com/RC-9246/fallen-leaves/releases/download/v1.8.4/SHA256SUMS) · [English](README.md)
+<p align="center">
+  <a>[</a><a href="https://github.com/RC-9246/fallen-leaves/releases/download/v1.8.4/Fallen-Leaves-1.8.4.apk">下载签名 APK · 1.8.4</a>] · 
+  [<a href="https://github.com/RC-9246/fallen-leaves/releases/tag/v1.8.4">发行说明与源码包</a>] · 
+  [<a href="https://github.com/RC-9246/fallen-leaves/releases/download/v1.8.4/SHA256SUMS">SHA-256 校验</a>]
+  <br><br>
+  [<a href="README.zh-CN.md">English</a>][<a><ins>简体中文</ins></a>]
+</p>
 
-**基础功能支持 Android 7.0+** · **简体中文界面** · [MIT](LICENSE)
+<p align="center">
+  <a href="https://github.com/RC-9246/fallen-leaves/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat" alt="LICENSE"></a>
+  <a><img src="https://img.shields.io/badge/ui_language-Simplified_Chinese-red?style=flat" alt="UI LANGUAGE"></a>
+  <a><img src="https://img.shields.io/badge/Android%207.0%2B-blue?style=flat" alt="Android 7.0+"></a>
+</p>
+<br><br>
 
 **快速导航：** [为什么选落叶](#why) · [权限怎么选](#access) · [首次试用](#first-run) · [实测范围](#device-evidence) · [构建和验证](#构建和验证)
+
+<br>
 
 <a id="why"></a>
 
