@@ -1,8 +1,57 @@
 # Fallen Leaves · 落叶
 
-Fallen Leaves is a small, offline Android app for seeing what is using RAM and deciding when to reclaim it. Its native Java interface shows available memory, file cache, reclaimable kernel objects, swap use and memory pressure when the kernel exposes those counters. The Simplified Chinese interface uses the system light or dark theme by default, including the dashboard, charts and dialogs.
+<img src="docs/readme/fallen-leaves-icon.svg" alt="Fallen Leaves app icon" width="52" height="52">
 
-[Download the signed APK](https://github.com/RC-9246/fallen-leaves/releases/latest) · [简体中文](README.zh-CN.md)
+**See where your Android memory goes before deciding what to reclaim.** Fallen Leaves is an offline RAM diagnostic tool. Read available memory, file cache, swap and memory pressure where the kernel exposes it. Start without root; grant extra access only for the specific tools you need.
+
+**[Download signed APK · 1.8.4](https://github.com/RC-9246/fallen-leaves/releases/download/v1.8.4/Fallen-Leaves-1.8.4.apk)** · [Release notes and source](https://github.com/RC-9246/fallen-leaves/releases/tag/v1.8.4) · [SHA-256](https://github.com/RC-9246/fallen-leaves/releases/download/v1.8.4/SHA256SUMS) · [简体中文](README.zh-CN.md)
+
+**Android 7.0+** for the basic app · **Simplified Chinese UI** · [MIT](LICENSE)
+
+**Jump to:** [Why Fallen Leaves?](#why) · [Permissions](#access) · [First run](#first-run) · [Device evidence](#device-evidence) · [Build and test](#build-and-test)
+
+<a id="why"></a>
+
+## Why Fallen Leaves?
+
+**Start with the question “Is the phone under memory pressure?” rather than “How much RAM can I free?”** High RAM usage by itself can reflect useful cached data. Compare available memory and, where readable, PSI (time tasks spend waiting on memory) before changing anything.
+
+| If you already use… | What Fallen Leaves adds |
+| --- | --- |
+| **Android's memory screen or a RAM widget** | A live trend and more context: file cache, reclaimable kernel objects, logical swap, and available PSI. Record and export a short trace to compare the same workload across phases. |
+| **[SD Maid SE](https://sdmse.darken.eu/setup)** | A different focus. SD Maid SE is a better fit if cleaning files and app disk caches is the main goal. Fallen Leaves distinguishes **disk space, resident file pages and process RAM**, so a reduction in one is not presented as a gain in another. |
+| **[Perfetto](https://perfetto.dev/docs/case-studies/memory)** | A convenient on-device first check, with quick trends and selected readbacks. Use Perfetto instead for detailed system or allocation traces; Fallen Leaves is not a heap profiler or a leak detector. |
+
+On supported devices, Fallen Leaves can request scoped reclaim and show what changed afterward. **A larger free-RAM number is not proof that apps got faster.** [Detailed comparison and test methods (Chinese)](docs/COMPARISON.zh-CN.md)
+
+<a id="access"></a>
+
+## What works with each level of access?
+
+| Access | Use it for | Main limitation |
+| --- | --- | --- |
+| **No root, no Shizuku** | RAM/swap dashboard and short trend, optional background reminders, local CSV export, and opening Android app settings. | Missing system counters stay missing. Per-app storage statistics require Android 8+ and optional Usage Access. |
+| **Optional ADB-mode Shizuku** | On Android 8+, explicitly authorize targeted app-memory reads and HWUI window-frame measurements. | Android and the selected app decide which process data and frame history are actually available. |
+| **Optional root** | Manually request supported reclaim operations, such as selected file pages or eligible kernel objects, and inspect before/after results. | Root cannot add a missing kernel interface. Re-reading evicted pages or returning to an ended app can cost time. |
+
+<a id="first-run"></a>
+
+## First run: a useful test without root
+
+1. Open **运存** (Memory) and look at **available RAM**, not just the used percentage. Check swap and memory pressure if the phone supplies them.
+2. Open the trend, start a short recording, and mark a baseline. Repeat an everyday action that feels slow, then return to compare the samples and export CSV if you want to keep them. Gaps while the dashboard is away are not measured data.
+3. If you want background monitoring, begin with **alerts only**. Use a targeted action only if you know which resource you intend to reclaim. Compare recovery or app-return behavior, not just the immediate RAM number.
+
+<a id="device-evidence"></a>
+
+## What has actually been tested?
+
+| Environment | Evidence | Limit |
+| --- | --- | --- |
+| **OnePlus 8T · HydrogenOS 11 · Horizon 4.19, slot B** | The [1.8.0 test record](docs/VALIDATION-1.8.0.md) reports five repeated reads of Fallen Leaves process and zRAM metrics and five trials on temporary files in the real Download backend, with content verification. | This kernel lacks a memory cgroup controller. Anonymous reclaim via a memory cgroup was unavailable there. These are previous-version tests, not a blanket 1.8.4 device certification. |
+| **Android 7 and Android 17 emulators** | The [1.8.0 tests](docs/VALIDATION-1.8.0.md) exercised file-range reclaim on 4 KiB and 16 KiB page setups. In five trials per emulator, the selected 1 MiB dropped to zero resident pages, the other 3 MiB stayed resident and file contents matched. | Controlled test files in emulators, not a claim of a fixed reclaim amount or speedup on any physical phone. |
+
+For an [issue report](https://github.com/RC-9246/fallen-leaves/issues/new), include your phone, exact ROM/Android and kernel, Fallen Leaves version, access mode, and which reading or action was missing. Redact private file paths and device IDs.
 
 ## Themes and home-screen widgets in 1.8.4
 
