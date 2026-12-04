@@ -13,7 +13,8 @@ import android.view.WindowInsetsController;
 final class WindowLayout {
   private WindowLayout() {}
 
-  static void setContent(Activity activity, View root) {
+  static void setContent(Activity activity, View root, io.github.rootleaf.ui.ThemePack theme) {
+    root.setBackgroundColor(theme.page);
     // Android 15's PhoneWindow needs the decor installed before accessing its insets controller.
     activity.setContentView(root);
     if (Build.VERSION.SDK_INT < 35) return;
@@ -28,7 +29,6 @@ final class WindowLayout {
       boolean dark = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
       controller.setSystemBarsAppearance(dark ? 0 : lightIcons, lightIcons);
     }
-    root.setBackgroundColor(activity.getColor(R.color.leaf_background));
     int left = root.getPaddingLeft(), top = root.getPaddingTop();
     int right = root.getPaddingRight(), bottom = root.getPaddingBottom();
     root.setOnApplyWindowInsetsListener((view, insets) -> {

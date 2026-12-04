@@ -63,6 +63,14 @@ final class AppShell {
     });
   }
 
+  static String windowFrames(Context c, AppReview.Target target, String processName, long from, long until)
+      throws Exception {
+    return run(c, AppMeasurements.FRAMES, service -> {
+      AppReview.checkMeasurement(c, target, AppMeasurements.FRAMES);
+      return service.windowFrames(target.pkg, target.uid, processName, from, until);
+    });
+  }
+
   private interface Operation {
     String read(IAppShell service) throws Exception;
   }
@@ -84,7 +92,7 @@ final class AppShell {
       }
     };
     Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(new ComponentName(c, AppShellService.class))
-        .daemon(false).processNameSuffix("app_memory").version(2)
+        .daemon(false).processNameSuffix("app_memory").version(3)
         .tag("memory_" + java.util.UUID.randomUUID().toString());
     boolean bound = false;
     try {

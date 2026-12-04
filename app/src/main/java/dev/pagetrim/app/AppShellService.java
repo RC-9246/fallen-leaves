@@ -139,5 +139,17 @@ public final class AppShellService extends IAppShell.Stub {
     }
   }
 
+  @Override public String windowFrames(String pkg, int uid, String processName, long from, long until) {
+    checkTarget(pkg, uid, false);
+    if (from < 0 || until < from) throw new IllegalArgumentException("帧统计时间范围无效。");
+    try {
+      String command = DeviceReview.frameDumpCommand(uid, processName);
+      String raw = runTimed(10000, "/system/bin/sh", "-c", command);
+      return DeviceReview.frameReport(pkg, raw, from, until);
+    } catch (IOException failed) {
+      throw new IllegalStateException(failed.getMessage());
+    }
+  }
+
   @Override public void destroy() { System.exit(0); }
 }

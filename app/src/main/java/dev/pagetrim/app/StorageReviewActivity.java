@@ -1,11 +1,12 @@
 package dev.pagetrim.app;
 
+import io.github.rootleaf.ui.ThemePack;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
@@ -29,6 +30,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class StorageReviewActivity extends Activity {
+  private ThemePack theme;
   private static final int PICK = 1;
   private static final String PREFS = "shared_folder_cleanup";
   private Session session;
@@ -87,6 +89,7 @@ public final class StorageReviewActivity extends Activity {
 
   @Override protected void onCreate(Bundle saved) {
     super.onCreate(saved);
+    theme = ThemePack.load(this, false);
     session = (Session) getLastNonConfigurationInstance();
     if (session == null) session = new Session();
     session.owner = this;
@@ -149,8 +152,8 @@ public final class StorageReviewActivity extends Activity {
     TextView text = new TextView(this);
     text.setText(value);
     text.setTextSize(size);
-    text.setTextColor(getColor(bold ? R.color.leaf_text : R.color.leaf_secondary));
-    if (bold) text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+    text.setTextColor(bold ? theme.ink : theme.muted);
+    if (bold) text.setTypeface(theme.titleFace);
     text.setPadding(0, dp(5), 0, dp(5));
     body.addView(text);
   }
@@ -173,7 +176,7 @@ public final class StorageReviewActivity extends Activity {
     body.setOrientation(LinearLayout.VERTICAL);
     body.setPadding(dp(18), dp(14), dp(18), dp(20));
     scroll.addView(body);
-    WindowLayout.setContent(this, scroll);
+    WindowLayout.setContent(this, scroll, theme);
     button("返回存储", this::finish, true);
     label("所选文件夹清理", 24, true);
     label("选择本机共享存储文件夹查看占用。可逐项清理 cache、caches、.cache、temp、tmp 目录中满 7 天的指定文件。", 15, false);

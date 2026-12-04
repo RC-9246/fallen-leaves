@@ -23,9 +23,16 @@ final class History {
   }
 
   static synchronized JSONArray list(Context context) {
+    return parse(raw(context));
+  }
+
+  static String raw(Context context) {
+    return context.getSharedPreferences("local", Context.MODE_PRIVATE).getString("history", "[]");
+  }
+
+  static JSONArray parse(String data) {
     try {
-      return new JSONArray(
-          context.getSharedPreferences("local", Context.MODE_PRIVATE).getString("history", "[]"));
+      return new JSONArray(data);
     } catch (org.json.JSONException e) {
       return new JSONArray();
     }

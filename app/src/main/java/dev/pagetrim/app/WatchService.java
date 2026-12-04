@@ -254,6 +254,7 @@ public final class WatchService extends Service {
         activeMode = config.mode;
       }
       MonitorExitMarker.changed(this, config.mode);
+      MemoryWidget.refreshInstalled(this);
       if (fromBoot) History.add(this, "开机监控已恢复", "首次解锁后恢复关机前的监控，重新开始计时。");
       else if (intent != null) config.save(this);
       else History.add(this, "后台监控已恢复", "Android 重新创建了监控服务，继续本次配置。");
@@ -275,6 +276,7 @@ public final class WatchService extends Service {
     unregisterReceiver(shutdown);
     cancelSampling();
     MonitorExitMarker.changed(this, Mode.OFF);
+    MemoryWidget.refreshInstalled(this);
     stopForeground(STOP_FOREGROUND_REMOVE);
     super.onDestroy();
   }

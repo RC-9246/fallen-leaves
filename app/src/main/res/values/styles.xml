@@ -20,6 +20,7 @@
     </style>
 
     <style name="LeafDialog" parent="@style/LeafDialogPlatform">
+        <item name="android:windowAnimationStyle">@style/MotionDialogWindow</item>
         <item name="android:switchStyle">@style/LeafSwitch</item>
         <item name="android:checkboxStyle">@style/LeafCheckbox</item>
         <item name="android:radioButtonStyle">@style/LeafRadioButton</item>

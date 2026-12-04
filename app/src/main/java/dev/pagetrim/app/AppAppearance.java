@@ -12,7 +12,11 @@ import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Switch;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
+import io.github.rootleaf.ui.ThemePack;
 import android.widget.TextView;
+import android.widget.Toast;
 
 final class AppAppearance extends LinearLayout {
   private static final int FOLLOW = Configuration.UI_MODE_NIGHT_UNDEFINED;
@@ -21,6 +25,7 @@ final class AppAppearance extends LinearLayout {
   private static final String THEME = "theme", RESULTS = "show_results";
   private final RadioButton light, dark;
   private final Switch results;
+  private final Spinner pack;
 
   private static SharedPreferences prefs(Context context) {
     return context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
@@ -28,6 +33,15 @@ final class AppAppearance extends LinearLayout {
 
   static boolean showResults(Context context) {
     return prefs(context).getBoolean(RESULTS, true);
+  }
+
+  static Context widgetContext(Context base) {
+    int mode = prefs(base).getInt(THEME, FOLLOW);
+    Configuration current = base.getResources().getConfiguration();
+    if ((mode != LIGHT && mode != DARK) || (current.uiMode & Configuration.UI_MODE_NIGHT_MASK) == mode) return base;
+    Configuration override = new Configuration(current);
+    override.uiMode = (current.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | mode;
+    return base.createConfigurationContext(override);
   }
 
   static void applyThemeOverride(Activity activity, Context base) {
@@ -45,7 +59,19 @@ final class AppAppearance extends LinearLayout {
     int pad = Math.round(20 * getResources().getDisplayMetrics().density);
     setPadding(pad, pad / 2, pad, 0);
     TextView label = new TextView(context);
-    label.setText("主题");
+    label.setText("界面主题包");
+    addView(label);
+    pack = new Spinner(context);
+    pack.setContentDescription("界面主题包");
+    ArrayAdapter<String> adapter = new ArrayAdapter<>(context, android.R.layout.simple_spinner_item, ThemePack.labels());
+    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+    pack.setAdapter(adapter);
+    ThemePack.Design selected = ThemePack.selected(context);
+    if (draft != null) selected = ThemePack.Design.from(draft.getString("pack", selected.id));
+    pack.setSelection(selected.ordinal());
+    addView(pack);
+    label = new TextView(context);
+    label.setText("明暗模式");
     addView(label);
     RadioGroup modes = new RadioGroup(context);
     RadioButton follow = option(modes, "跟随系统");
@@ -79,6 +105,7 @@ final class AppAppearance extends LinearLayout {
 
   Bundle snapshot() {
     Bundle draft = new Bundle();
+    draft.putString("pack", ThemePack.Design.values()[pack.getSelectedItemPosition()].id);
     draft.putInt(THEME, selectedTheme());
     draft.putBoolean(RESULTS, results.isChecked());
     return draft;
@@ -95,10 +122,19 @@ final class AppAppearance extends LinearLayout {
         .setPositiveButton("保存", (dialog, which) -> {
           int mode = form.selectedTheme();
           SharedPreferences prefs = prefs(activity);
-          boolean themeChanged = mode != prefs.getInt(THEME, FOLLOW);
-          prefs.edit().putInt(THEME, mode).putBoolean(RESULTS, form.results.isChecked()).apply();
+          int previousMode = prefs.getInt(THEME, FOLLOW);
+          boolean previousResults = showResults(activity);
+          boolean themeChanged = mode != previousMode;
+          if (!prefs.edit().putInt(THEME, mode).putBoolean(RESULTS, form.results.isChecked()).commit()) {
+            prefs.edit().putInt(THEME, previousMode).putBoolean(RESULTS, previousResults).apply();
+            Toast.makeText(activity, "外观设置保存失败，请检查存储空间后重试", Toast.LENGTH_LONG).show();
+            return;
+          }
+          boolean packChanged = ThemePack.save(activity, ThemePack.Design.values()[form.pack.getSelectedItemPosition()]);
+          if (themeChanged && !packChanged) ThemePack.notifyAppearanceChanged(activity);
           dialog.dismiss();
           if (themeChanged) activity.recreate();
+          else if (packChanged) ThemePack.applyAfterDialog(activity);
         }).show();
   }
 }

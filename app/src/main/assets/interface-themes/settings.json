@@ -1,0 +1,29 @@
+{
+  "id": "settings",
+  "name": "分组设置",
+  "radius": 13,
+  "titleSize": 29,
+  "font": "sans-serif-medium",
+  "day": {
+    "page": "#EEEEF4",
+    "surface": "#FFFFFF",
+    "ink": "#1D1D22",
+    "muted": "#62626C",
+    "rule": "#CECED7",
+    "leafAccent": "#165F4B",
+    "rootAccent": "#86492F",
+    "leafSoft": "#E0F0E9",
+    "rootSoft": "#F5E7DF"
+  },
+  "night": {
+    "page": "#101012",
+    "surface": "#202023",
+    "ink": "#F6F6F8",
+    "muted": "#B7B7BF",
+    "rule": "#43434C",
+    "leafAccent": "#95DEBC",
+    "rootAccent": "#F3BF9E",
+    "leafSoft": "#263E32",
+    "rootSoft": "#49382D"
+  }
+}

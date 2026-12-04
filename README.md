@@ -4,6 +4,14 @@ Fallen Leaves is a small, offline Android app for seeing what is using RAM and d
 
 [Download the signed APK](https://github.com/RC-9246/fallen-leaves/releases/latest) · [简体中文](README.zh-CN.md)
 
+## Themes and home-screen widgets in 1.8.4
+
+Open **运存 → 主题包** to select one of six built-in layouts. The app saves the selection and updates the widget colors. **设置 → 界面与提示** also lets you choose the light or dark appearance independently.
+
+Add **可用运存与监控** (available memory) or **文件页与 Root 回收** (file cache) from the memory page or your launcher. Tap the reading for the dashboard, refresh for a fresh sample, or resize for more detail. The memory widget opens monitor settings on any supported phone. The root widget opens a confirmation before requesting file-page reclaim.
+
+The ADB Shizuku integration can measure the selected app’s HWUI window frames. The **运存监控** Quick Settings tile opens monitor settings. Install directly over 1.8.0 to retain measurement history, monitoring preferences and individual feature switches.
+
 ## Using the app
 
 Requires Android 7.0 or newer. Open **运存** to see the dashboard. You can read it and open Android's per-app settings without granting root. Grant access through a compatible root manager, such as KernelSU, only if you want the privileged actions below.
@@ -156,7 +164,7 @@ python3 tests/test-app-measurements.py
 python3 tests/test-apk-alignment.py build/Fallen-Leaves.apk
 ```
 
-The release build produces `build/Fallen-Leaves.apk`. Use `./build.sh debug` for a debug build. The script keeps signing material outside the project. Set `FALLEN_LEAVES_SIGNING_DIR` to reuse your own signing identity across builds. Published builds retain PageTrim's application ID, `dev.pagetrim.app`, and signing identity for in-place upgrades. An independent build needs the matching key to update an existing installation. Version 1.7.0 has minimum SDK 24 and target SDK 37.
+The release build produces `build/Fallen-Leaves.apk`. Use `./build.sh debug` for a debug build. The script keeps signing material outside the project. Set `FALLEN_LEAVES_SIGNING_DIR` to reuse your own signing identity across builds. Published builds retain PageTrim's application ID, `dev.pagetrim.app`, and signing identity for in-place upgrades. An independent build needs the matching key to update an existing installation. Version 1.8.4 has minimum SDK 24 and target SDK 37.
 
 The policy tests cover path and filename limits, age, link count, disk block accounting, empty selection and invalid reclaim modes. The 1.0.1 to 1.1.0 upgrade, foreground memory trend, notification-only monitor start/stop, usage-access round trip, both ranking orders and app settings navigation were exercised on an Android 11 emulator. Two test apps had different data and cache footprints. Alert thresholds, cooldown and mode isolation were also checked with simulated readings. The underlying controls were also exercised on an Android 11 AOSP emulator, including all three kernel modes and selected diagnostic-file deletion.
 

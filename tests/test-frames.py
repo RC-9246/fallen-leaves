@@ -47,7 +47,7 @@ class KernelScopes {
     system = work/"dumpsys"
     system.write_text("""#!/bin/sh
 [ "$*" = '-t 6 gfxinfo 301 framestats' ] || exit 2
-echo "** Graphics info for pid ${P:-301} [dev.fallen.frame] **"
+echo "** Graphics info for pid ${P:-301} [dev.fallen.frame]${U:-} **"
 awk 'BEGIN {for(i=0;i<3000;i++)print "confidential_window_title_and_extra_diagnostic_metadata_0123456789012345678901"}'
 printf '%s\\n' ---PROFILEDATA--- 'Flags,Vsync,FrameCompleted,IntendedVsync,' '0,0,1234567890123450159,1234567890123449000,' ---PROFILEDATA---
 exit ${RC:-0}
@@ -56,7 +56,9 @@ exit ${RC:-0}
     env = dict(os.environ, PATH=str(work) + os.pathsep + os.environ["PATH"])
     expected = "---PROFILEDATA---\nFlags,IntendedVsync,FrameCompleted\n0,1234567890123449000,1234567890123450159\n---PROFILEDATA---\n"
     assert subprocess.check_output(["/bin/sh", "-c", script], env=env, text=True) == expected
-    for extra in [{"P": "302"}, {"RC": "1"}]:
+    assert subprocess.check_output(["/bin/sh", "-c", script], env={**env, "U": " (user 0)"},
+                                   text=True) == expected
+    for extra in [{"P": "302"}, {"U": " (user 1)"}, {"RC": "1"}]:
         assert subprocess.run(["/bin/sh", "-c", script], env={**env, **extra},
                               capture_output=True).returncode != 0
     print("Streamed >200 KiB HWUI dump, excluded other user, kept exact 64-bit timestamps and dropped window metadata.")

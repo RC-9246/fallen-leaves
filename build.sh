@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export TZ=UTC
 
 project_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source_dir="$project_dir/app/src/main"
@@ -150,8 +151,10 @@ fi
 "$jar" cf "$stage/classes.jar" -C "$stage/classes" .
 "$build_tools/d8" "--$mode" --min-api "$min_sdk" --lib "$android_jar" \
     --output "$stage/dex" "$stage/classes.jar" "${jars[@]}"
-zip -q -j "$stage/unsigned.apk" "$stage/dex/"*.dex
-(cd "$stage" && zip -q unsigned.apk lib/*/*.so)
+# Stable ZIP metadata makes signed release rebuilds comparable across clean directories.
+touch -t 200901010000.00 "$stage/dex/"*.dex "$stage"/lib/*/*.so
+zip -Xq -j "$stage/unsigned.apk" "$stage/dex/"*.dex
+(cd "$stage" && zip -Xq unsigned.apk lib/*/*.so)
 "$build_tools/zipalign" -P 16 -f 4 "$stage/unsigned.apk" "$stage/aligned.apk"
 
 signing_dir=${FALLEN_LEAVES_SIGNING_DIR:-${PAGETRIM_SIGNING_DIR:-"${XDG_DATA_HOME:-$HOME/.local/share}/pagetrim/signing"}}

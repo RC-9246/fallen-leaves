@@ -1,5 +1,9 @@
 package dev.pagetrim.app;
 
+import io.github.rootleaf.ui.ThemePack;
+import io.github.rootleaf.ui.ThemeHome;
+import io.github.rootleaf.ui.UiMotion;
+
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -35,7 +39,31 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-public final class MainActivity extends Activity {
+public final class MainActivity extends Activity implements ThemePack.Host {
+  private ThemePack theme;
+  private ThemeHome themeHome;
+  private ScrollView pageScroll;
+  private String journalSource, journalEntry = "";
+
+  @Override public View onInterfaceThemeChanged() {
+    theme = ThemePack.load(this, false);
+    draw();
+    return tab == 0 ? themeHome : body;
+  }
+
+  private int uiColor(int res) {
+    if (res == R.color.leaf_background) return theme.page;
+    if (res == R.color.leaf_surface) return theme.surface;
+    if (res == R.color.leaf_accent) return theme.accent;
+    if (res == R.color.leaf_soft) return theme.soft;
+    if (res == R.color.leaf_rule) return theme.rule;
+    if (res == R.color.leaf_text) return theme.ink;
+    if (res == R.color.leaf_secondary) return theme.muted;
+    // Old controls explicitly pair their solid accent background with a defined foreground.
+    if (res == R.color.leaf_on_accent) return theme.page;
+    return super.getColor(res);
+  }
+
   private static final int MATCH = -1, WRAP = -2;
   private static final View.AccessibilityDelegate BUTTON_ROLE = new View.AccessibilityDelegate() {
     @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
@@ -51,7 +79,15 @@ public final class MainActivity extends Activity {
   private static volatile boolean rootVerified;
   private static volatile String jobName = "";
   private final Handler handler = new Handler(Looper.getMainLooper());
+  private final ExecutorService sampleReader = Executors.newSingleThreadExecutor();
+  private boolean samplePending;
+  private long sampleGeneration, lastMemoryTime;
+  private MemStats lastMemory;
   private int tab;
+  private FrameLayout pageHost;
+  private LinearLayout[] pages;
+  private int visibleTab = -1;
+  private TextView diskAvailable, diskTotal;
   private LinearLayout body, nav;
   private TextView monitorNote, progress, rootButton, runSelection;
   private MemoryDashboard dashboard;
@@ -95,6 +131,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
+    theme = ThemePack.load(this, false);
     Object retained = getLastNonConfigurationInstance();
     trendSamples = retained instanceof MemoryTrend.Samples
         ? (MemoryTrend.Samples) retained : new MemoryTrend.Samples();
@@ -147,15 +184,17 @@ public final class MainActivity extends Activity {
     if (intent == null) return;
     String shortcut = intent.getAction();
     if (!WatchService.ACTION_CONFIGURE.equals(shortcut)
-        && !ManualReclaim.TILE_CONFIRM.equals(shortcut)) return;
+        && !ManualReclaim.TILE_CONFIRM.equals(shortcut) && !MemoryWidget.OPEN.equals(shortcut)) return;
     intent.setAction(null);
     if (tab != 0) {
       tab = 0;
       draw();
     }
-    if (WatchService.ACTION_CONFIGURE.equals(shortcut)) {
+    if (MemoryWidget.OPEN.equals(shortcut)) {
+      pageScroll.scrollTo(0, 0);
+    } else if (WatchService.ACTION_CONFIGURE.equals(shortcut)) {
       openMonitor(null);
-    } else {
+    } else if (ManualReclaim.TILE_CONFIRM.equals(shortcut)) {
       // Any caller of the exported activity must receive an interactive confirmation.
       confirmReclaim(ManualReclaim.FILES, true);
     }
@@ -165,6 +204,7 @@ public final class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     resumed = true;
+    if (ThemePack.selected(this) != theme.design) onInterfaceThemeChanged();
     handler.removeCallbacks(poll);
     poll.run();
     continueMonitorRequest();
@@ -177,6 +217,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onPause() {
     resumed = false;
+    sampleGeneration++;
     trendSamples.trace.interrupt();
     handler.removeCallbacks(poll);
     super.onPause();
@@ -184,6 +225,7 @@ public final class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    sampleReader.shutdownNow();
     clearMonitorRequest();
     for (AlertDialog dialog : new AlertDialog[] {
         watchDialog, manualDialog, appearanceDialog, extendedDialog, inspectionDialog, historyDialog}) {
@@ -269,25 +311,25 @@ public final class MainActivity extends Activity {
 
   private void line(LinearLayout l) {
     View bar = new View(this);
-    bar.setBackgroundColor(getColor(R.color.leaf_rule));
+    bar.setBackgroundColor(uiColor(R.color.leaf_rule));
     l.addView(bar, MATCH, dp(1));
   }
 
   private GradientDrawable shape(int backgroundRes, int radius, int strokeRes) {
     GradientDrawable d = new GradientDrawable();
-    d.setColor(getColor(backgroundRes));
+    d.setColor(uiColor(backgroundRes));
     d.setCornerRadius(dp(radius));
-    if (strokeRes != 0) d.setStroke(dp(1), getColor(strokeRes));
+    if (strokeRes != 0) d.setStroke(dp(1), uiColor(strokeRes));
     return d;
   }
 
   private TextView text(String s, int size, int colorRes, boolean bold) {
     TextView t = new TextView(this);
     t.setText(s);
-    t.setTextColor(getColor(colorRes));
+    t.setTextColor(uiColor(colorRes));
     t.setTextSize(size);
     t.setIncludeFontPadding(false);
-    if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+    if (bold) t.setTypeface(theme.titleFace);
     return t;
   }
 
@@ -306,13 +348,13 @@ public final class MainActivity extends Activity {
   private LinearLayout card(int backgroundRes) {
     LinearLayout l = column();
     pad(l, 16, 16);
-    l.setBackground(shape(backgroundRes, 20, backgroundRes == R.color.leaf_surface ? R.color.leaf_rule : 0));
+    l.setBackground(shape(backgroundRes, theme.radius, backgroundRes == R.color.leaf_surface ? R.color.leaf_rule : 0));
     return l;
   }
 
   private void draw() {
     LinearLayout screen = column();
-    screen.setBackgroundColor(getColor(R.color.leaf_background));
+    screen.setBackgroundColor(uiColor(R.color.leaf_background));
     LinearLayout header = row();
     pad(header, 20, 6);
     ImageView icon = new ImageView(this);
@@ -349,29 +391,38 @@ public final class MainActivity extends Activity {
     pad(progress, 20, 5);
     if (!shortWindow) add(screen, progress);
     ScrollView scroll = new ScrollView(this);
+    pageScroll = scroll;
     scroll.setId(R.id.content_scroll);
     scroll.setFillViewport(false);
-    body = column();
-    pad(body, 18, 8);
+    pageHost = new FrameLayout(this);
+    pages = new LinearLayout[TABS.length];
+    visibleTab = -1;
+    shownHistory = null;
+    trend = null;
+    dashboard = null;
+    themeHome = null;
+    runSelection = null;
+    askBeforeReclaim = null;
+    monitorNote = null;
     if (shortWindow) {
       LinearLayout content = column();
       add(content, toolbar);
       add(content, progress);
-      add(content, body);
+      add(content, pageHost);
       scroll.addView(content);
     } else {
-      scroll.addView(body);
+      scroll.addView(pageHost);
     }
     screen.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
     drawPage();
     line(screen);
     nav = row();
-    nav.setBackgroundColor(getColor(R.color.leaf_surface));
+    nav.setBackgroundColor(uiColor(R.color.leaf_surface));
     pad(nav, 12, 4);
     int[] selected = {android.R.attr.state_selected};
     int[] other = {};
     ColorStateList tabLabels = new ColorStateList(new int[][] {selected, other},
-        new int[] {getColor(R.color.leaf_accent), getColor(R.color.leaf_secondary)});
+        new int[] {uiColor(R.color.leaf_accent), uiColor(R.color.leaf_secondary)});
     for (int i = 0; i < TABS.length; i++) {
       final int next = i;
       TextView n =
@@ -398,23 +449,40 @@ public final class MainActivity extends Activity {
       flex(nav, n);
     }
     add(screen, nav);
-    WindowLayout.setContent(this, screen);
+    WindowLayout.setContent(this, screen, theme);
     update();
   }
 
   private void drawPage() {
-    if (trend != null && tab != 0) trendSamples.trace.interrupt();
-    traceExport = traceMark = null;
-    trend = null;
-    dashboard = null;
-    runSelection = null;
-    askBeforeReclaim = null;
-    monitorNote = null;
-    body.removeAllViews();
-    if (tab == 0) memoryPage();
-    else if (tab == 1) storagePage();
-    else historyPage();
-    gap(body, 14);
+    int previous = visibleTab;
+    if (previous >= 0 && previous != tab) {
+      pages[previous].setVisibility(View.GONE);
+      if (previous == 0) {
+        sampleGeneration++;
+        trendSamples.trace.interrupt();
+      }
+    }
+    visibleTab = tab;
+    body = pages[tab];
+    if (body == null) {
+      body = column();
+      pad(body, 18, 8);
+      pages[tab] = body;
+      pageHost.addView(body, new FrameLayout.LayoutParams(MATCH, WRAP));
+      if (tab == 0) memoryPage();
+      else if (tab == 1) storagePage();
+      if (tab != 2) gap(body, 14);
+    }
+    body.setVisibility(View.VISIBLE);
+    if (tab == 1) refreshStorage();
+    if (tab == 2) refreshHistory();
+    if (tab == 0) {
+      updateSelection();
+      askBeforeReclaim.setChecked(ManualReclaim.confirm(this));
+      if (lastMemory != null && android.os.SystemClock.elapsedRealtime() - lastMemoryTime < 2000)
+        renderMemory(lastMemory, false);
+    }
+    if (previous >= 0 && previous != tab) UiMotion.enter(body, tab - previous);
   }
 
   private void heading(String title) {
@@ -426,13 +494,16 @@ public final class MainActivity extends Activity {
   }
 
   private void memoryPage() {
-    heading("运存概览");
-    dashboard = new MemoryDashboard(this);
+    themeHome = new ThemeHome(this, theme, trendSamples.homeReadings, false,
+        "自动监控", () -> openMonitor(null), "操作记录", () -> nav.getChildAt(2).performClick());
+    add(body, themeHome);
+    gap(body, 12);
+    dashboard = new MemoryDashboard(this, theme);
     add(body, dashboard);
     gap(body, 12);
     LinearLayout chart = card(R.color.leaf_surface);
     add(chart, text("可用运存趋势", 18, R.color.leaf_text, true));
-    trend = new MemoryTrend(this, trendSamples);
+    trend = new MemoryTrend(this, trendSamples, theme);
     add(chart, trend);
     addTraceControls(chart);
     rowAction(chart, "七天运存记录", "查看后台监控期间每天的可用运存范围，或导出样本。", v -> openMemoryHistory());
@@ -440,6 +511,8 @@ public final class MainActivity extends Activity {
     gap(body, 12);
     LinearLayout extras = card(R.color.leaf_surface);
     monitorNote = rowAction(extras, "自动监控", "", v -> openMonitor(null));
+    line(extras);
+    rowAction(extras, "添加桌面小组件", "可用运存与监控，或文件页与 Root 回收。", v -> MemoryWidget.choose(this));
     line(extras);
     rowAction(extras, "免 Root 运存诊断", "查看低内存阈值、换页和内存压力，比较操作前后。",
         v -> inspectionDialog = MemoryInspection.show(this));
@@ -747,21 +820,36 @@ public final class MainActivity extends Activity {
 
   private void update() {
     if (rootButton == null) return;
-    rootButton.setText(rootVerified ? "Root 已验证" : "检查 Root");
+    ThemeHome.setTextIfChanged(rootButton, rootVerified ? "Root 已验证" : "检查 Root");
     progress.setVisibility(ACTIVE.get() ? View.VISIBLE : View.GONE);
-    progress.setText(jobName);
+    ThemeHome.setTextIfChanged(progress, jobName);
     if (tab == 2) {
-      if (!History.list(this).toString().equals(shownHistory)) {
-        body.removeAllViews();
-        historyPage();
-        gap(body, 14);
-      }
+      refreshHistory();
       return;
     }
-    if (tab != 0 || dashboard == null) return;
-    MemStats m = MemStats.read(this);
+    if (tab != 0 || dashboard == null || !resumed || samplePending) return;
+    samplePending = true;
+    long generation = sampleGeneration;
+    Context app = getApplicationContext();
+    sampleReader.execute(() -> {
+      MemStats reading = MemStats.read(app);
+      handler.post(() -> {
+        samplePending = false;
+        if (!resumed || isDestroyed() || tab != 0) return;
+        if (generation != sampleGeneration) {
+          update();
+          return;
+        }
+        lastMemory = reading;
+        lastMemoryTime = android.os.SystemClock.elapsedRealtime();
+        renderMemory(reading, true);
+      });
+    });
+  }
+
+  private void renderMemory(MemStats m, boolean fresh) {
     dashboard.update(m);
-    if (resumed && trend != null) {
+    if (fresh) {
       trend.record(m);
       updateTraceControls();
     }
@@ -778,6 +866,22 @@ public final class MainActivity extends Activity {
           + (permissionInFlight ? "正在等待通知授权" : "正在准备启用监控");
     }
     if (!status.contentEquals(monitorNote.getText())) monitorNote.setText(status);
+    double available = m.available < 0 ? Double.NaN : m.available / (double) (1L << 30);
+    double pressure = m.psiSome < 0 ? Double.NaN : m.psiSome;
+    if (fresh) trendSamples.homeReadings.add(System.currentTimeMillis(), available, pressure);
+    if (theme.design == ThemePack.Design.JOURNAL) updateJournalEntry();
+    themeHome.update(available, pressure, status,
+        "文件页缓存  " + fmt(m.cached) + "    交换已用  " + fmt(m.usedSwap()), journalEntry);
+  }
+
+  private void updateJournalEntry() {
+    String raw = getSharedPreferences("local", MODE_PRIVATE).getString("history", "[]");
+    if (raw.equals(journalSource)) return;
+    journalSource = raw;
+    JSONObject entry = History.list(this).optJSONObject(0);
+    journalEntry = entry == null ? "暂无操作记录" : DateFormat.getDateTimeInstance(
+        DateFormat.SHORT, DateFormat.SHORT).format(new Date(entry.optLong("time")))
+        + "  " + entry.optString("action");
   }
 
   static String fmt(long n) {
@@ -790,13 +894,14 @@ public final class MainActivity extends Activity {
 
   private void storagePage() {
     heading("存储清理");
-    StatFs disk = new StatFs(Environment.getDataDirectory().getAbsolutePath());
     LinearLayout hero = card(R.color.leaf_hero);
     add(hero, text("数据分区可用空间", 14, R.color.leaf_hero_label, true));
     gap(hero, 6);
-    add(hero, text(fmt(disk.getAvailableBytes()), 32, R.color.leaf_hero_value, true));
+    diskAvailable = text("", 32, R.color.leaf_hero_value, true);
+    add(hero, diskAvailable);
     gap(hero, 6);
-    add(hero, text("总容量  " + fmt(disk.getTotalBytes()), 13, R.color.leaf_hero_secondary, false));
+    diskTotal = text("", 13, R.color.leaf_hero_secondary, false);
+    add(hero, diskTotal);
     add(body, hero);
     gap(body, 12);
     LinearLayout c = card(R.color.leaf_surface);
@@ -816,10 +921,23 @@ public final class MainActivity extends Activity {
     add(body, text("诊断扫描只访问指定的系统日志目录。下载、照片和聊天目录均不在扫描范围内。", 13, R.color.leaf_secondary, false));
   }
 
-  private void historyPage() {
+  private void refreshStorage() {
+    StatFs disk = new StatFs(Environment.getDataDirectory().getAbsolutePath());
+    ThemeHome.setTextIfChanged(diskAvailable, fmt(disk.getAvailableBytes()));
+    ThemeHome.setTextIfChanged(diskTotal, "总容量  " + fmt(disk.getTotalBytes()));
+  }
+
+  private void refreshHistory() {
+    String data = History.raw(this);
+    if (data.equals(shownHistory)) return;
+    shownHistory = data;
+    body.removeAllViews();
+    historyPage(History.parse(data));
+    gap(body, 14);
+  }
+
+  private void historyPage(JSONArray entries) {
     heading("操作记录");
-    JSONArray entries = History.list(this);
-    shownHistory = entries.toString();
     if (entries.length() == 0) {
       LinearLayout c = card(R.color.leaf_surface);
       add(c, text("暂无操作记录", 17, R.color.leaf_text, true));
@@ -829,6 +947,7 @@ public final class MainActivity extends Activity {
       return;
     }
     LinearLayout c = card(R.color.leaf_surface);
+    DateFormat clock = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT);
     for (int i = 0; i < entries.length(); i++) {
       JSONObject j = entries.optJSONObject(i);
       if (j == null) continue;
@@ -840,8 +959,7 @@ public final class MainActivity extends Activity {
       add(
           c,
           text(
-              DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                  .format(new Date(j.optLong("time"))),
+              clock.format(new Date(j.optLong("time"))),
               12,
               R.color.leaf_secondary,
               false));
@@ -901,6 +1019,7 @@ public final class MainActivity extends Activity {
                   + " → "
                   + fmt(b.reclaimable);
           History.add(app, "回收" + ManualReclaim.label(selected), result);
+          MemoryWidget.refreshInstalled(app);
           return result;
         },
         v -> resultMessage("回收已执行", v));

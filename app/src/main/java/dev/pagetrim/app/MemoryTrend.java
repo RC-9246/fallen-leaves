@@ -33,6 +33,7 @@ final class MemoryTrend extends LinearLayout {
 
   /** Activity-retainable data. There are no listeners, Views, Contexts or scheduled tasks here. */
   static final class Samples {
+    final io.github.rootleaf.ui.ThemeHome.Readings homeReadings = new io.github.rootleaf.ui.ThemeHome.Readings();
     final MemoryTrace trace = new MemoryTrace();
     private final ArrayDeque<Point> points = new ArrayDeque<>(LIMIT);
     private boolean interrupted;
@@ -62,16 +63,16 @@ final class MemoryTrend extends LinearLayout {
   private double low, high;
   private String lowLabel = "", highLabel = "";
 
-  MemoryTrend(Context context, Samples samples) {
+  MemoryTrend(Context context, Samples samples, io.github.rootleaf.ui.ThemePack theme) {
     super(context);
     this.samples = samples;
     setOrientation(VERTICAL);
-    plot = new Plot(context);
+    plot = new Plot(context, theme);
     plot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     addView(plot, LayoutParams.MATCH_PARENT, dp(70) + Math.round(plot.axis.getTextSize() * 3));
     summary = new TextView(context);
     summary.setTextSize(14);
-    summary.setTextColor(context.getColor(R.color.leaf_secondary));
+    summary.setTextColor(theme.muted);
     summary.setPadding(0, dp(4), 0, 0);
     addView(summary, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
     now = SystemClock.elapsedRealtime();
@@ -135,11 +136,11 @@ final class MemoryTrend extends LinearLayout {
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int guideColor, trendColor;
 
-    Plot(Context context) {
+    Plot(Context context, io.github.rootleaf.ui.ThemePack theme) {
       super(context);
-      guideColor = context.getColor(R.color.leaf_rule);
-      trendColor = context.getColor(R.color.leaf_accent);
-      axis.setColor(context.getColor(R.color.leaf_secondary));
+      guideColor = theme.rule;
+      trendColor = theme.accent;
+      axis.setColor(theme.muted);
       axis.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11,
           getResources().getDisplayMetrics()));
       pen.setStrokeCap(Paint.Cap.ROUND);

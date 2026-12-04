@@ -1,0 +1,21 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/memory_open" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/memory_background" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:importantForAccessibility="no" android:scaleType="fitXY" android:src="@drawable/memory_widget_background"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+        android:gravity="center_vertical" android:paddingStart="14dp" android:paddingEnd="14dp">
+        <TextView android:id="@+id/memory_metric" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="落叶 · 运存" android:textColor="#F2FAFE" android:textSize="20sp" android:textStyle="bold"
+            android:maxLines="1" android:ellipsize="end"/>
+        <TextView android:id="@+id/memory_detail" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="#C5E1ED" android:textSize="13sp" android:maxLines="2" android:ellipsize="end"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+            <TextView android:id="@+id/memory_action" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="48dp" android:gravity="start|center_vertical" android:text="打开"
+                android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:textStyle="bold" android:textColor="#DEF4FF"/>
+            <TextView android:id="@+id/memory_refresh" android:layout_width="wrap_content" android:minWidth="48dp"
+                android:layout_height="48dp" android:gravity="end|center_vertical"
+                android:text="刷新" android:textSize="13sp" android:textColor="#C5E1ED"/>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

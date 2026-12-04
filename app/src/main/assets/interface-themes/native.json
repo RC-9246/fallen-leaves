@@ -1,0 +1,29 @@
+{
+  "id": "native",
+  "name": "原生概览",
+  "radius": 18,
+  "titleSize": 26,
+  "font": "sans-serif-medium",
+  "day": {
+    "page": "#F3F7F3",
+    "surface": "#FFFFFF",
+    "ink": "#18342B",
+    "muted": "#4E655A",
+    "rule": "#D5E1D8",
+    "leafAccent": "#20654B",
+    "rootAccent": "#895032",
+    "leafSoft": "#E0F0E6",
+    "rootSoft": "#F5E6D9"
+  },
+  "night": {
+    "page": "#141D18",
+    "surface": "#202A24",
+    "ink": "#E8F2EB",
+    "muted": "#B1C4B7",
+    "rule": "#404C43",
+    "leafAccent": "#A5DAB6",
+    "rootAccent": "#EABD9B",
+    "leafSoft": "#2D4436",
+    "rootSoft": "#49372C"
+  }
+}

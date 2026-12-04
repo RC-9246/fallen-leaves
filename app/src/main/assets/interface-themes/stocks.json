@@ -1,0 +1,29 @@
+{
+  "id": "stocks",
+  "name": "股市式趋势",
+  "radius": 12,
+  "titleSize": 29,
+  "font": "sans-serif-medium",
+  "day": {
+    "page": "#FAFBFC",
+    "surface": "#FFFFFF",
+    "ink": "#17191B",
+    "muted": "#58616B",
+    "rule": "#D9DFE4",
+    "leafAccent": "#146C4D",
+    "rootAccent": "#894624",
+    "leafSoft": "#E3F1EB",
+    "rootSoft": "#F5E6DC"
+  },
+  "night": {
+    "page": "#111315",
+    "surface": "#1B1E21",
+    "ink": "#F1F3F5",
+    "muted": "#BCC2CA",
+    "rule": "#3A424A",
+    "leafAccent": "#8FE2B6",
+    "rootAccent": "#F1BE96",
+    "leafSoft": "#273D32",
+    "rootSoft": "#443329"
+  }
+}

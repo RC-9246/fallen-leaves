@@ -154,13 +154,25 @@ final class DeviceReview {
   }
 
   static synchronized String markFrames(Context c, String pkg) throws Exception {
+    return markFrames(c, pkg, false);
+  }
+
+  private static String frameBoot(Context c, boolean shell) throws Exception {
+    if (!shell) return bootId();
+    int count = android.provider.Settings.Global.getInt(c.getContentResolver(),
+        android.provider.Settings.Global.BOOT_COUNT, -1);
+    if (count < 0) throw new IOException("无法核对手机的开机次数。");
+    return "boot-count/" + count;
+  }
+
+  static synchronized String markFrames(Context c, String pkg, boolean shell) throws Exception {
     PackageInfo app = frameApp(c, pkg);
     String identity = frameIdentity(c, app);
-    String boot = bootId();
+    String boot = frameBoot(c, shell);
     // HWUI uses CLOCK_MONOTONIC. elapsedRealtimeNanos includes deep sleep and is a different clock.
     long start = System.nanoTime();
     boolean saved = c.getSharedPreferences(FRAME_PREFS, Context.MODE_PRIVATE).edit()
-        .putString(pkg, boot + "\n" + identity + "\n" + start).commit();
+        .putString(shell ? "adb/" + pkg : pkg, boot + "\n" + identity + "\n" + start).commit();
     if (!saved) throw new IOException("帧统计起点未能保存。");
     return pkg + " 已设起点。现在可以切换到目标应用操作，再回来读取起点后的帧。";
   }
@@ -180,24 +192,38 @@ final class DeviceReview {
   }
 
   static synchronized String frameStatsSince(Context c, String pkg) throws Exception {
-    // Exclude frames that complete while the measurement is being retrieved.
+    return frameStats(c, pkg, true, false, DeviceReview::rootFrameReport);
+  }
+
+  interface FrameSource {
+    String read(PackageInfo app, long from, long until) throws Exception;
+  }
+
+  // Use only complete frames observed before the request. Recheck the app after the read.
+  static String frameStats(Context c, String pkg, boolean since, boolean shell, FrameSource source)
+      throws Exception {
     long end = System.nanoTime();
     PackageInfo app = frameApp(c, pkg);
     String identity = frameIdentity(c, app);
-    String saved = c.getSharedPreferences(FRAME_PREFS, Context.MODE_PRIVATE).getString(pkg, null);
-    long start = readFrameStart(saved, bootId(), identity, end);
-    String raw = frameDump(app);
+    long start = 0;
+    if (since) {
+      String saved = c.getSharedPreferences(FRAME_PREFS, Context.MODE_PRIVATE)
+          .getString(shell ? "adb/" + pkg : pkg, null);
+      start = readFrameStart(saved, frameBoot(c, shell), identity, end);
+    }
+    String report = source.read(app, start, end);
     if (!identity.equals(frameIdentity(c, c.getPackageManager().getPackageInfo(pkg, 0))))
       throw new IOException("读取期间应用安装身份已变化，请重新设起点。");
-    return frameReport(pkg, raw, start, end);
+    return report;
   }
 
   static String frameStats(Context c, String pkg) throws Exception {
-    return frameReport(pkg, frameDump(frameApp(c, pkg)), 0, Long.MAX_VALUE);
+    return frameStats(c, pkg, false, false, DeviceReview::rootFrameReport);
   }
 
-  private static String frameDump(PackageInfo app) throws Exception {
-    return Root.run(frameDumpCommand(app.applicationInfo.uid, app.applicationInfo.processName), 10);
+  private static String rootFrameReport(PackageInfo app, long from, long until) throws Exception {
+    String raw = Root.run(frameDumpCommand(app.applicationInfo.uid, app.applicationInfo.processName), 10);
+    return frameReport(app.packageName, raw, from, until);
   }
 
   static String frameDumpCommand(int uid, String name) throws IOException {
@@ -216,8 +242,8 @@ final class DeviceReview {
         // A full multi-window dump can exceed both Android's single-argument limit and Root's
         // output limit. Stream only numeric HWUI columns, without retaining any window titles.
         + "{ dumpsys -t 6 gfxinfo \"$p\" framestats && echo END_OF_HWUI_DUMP; } | "
-        + "awk -F, -v h=\"** Graphics info for pid $p [$name] **\" '"
-        + "$0==h {found=1;next} $0==\"END_OF_HWUI_DUMP\" {ok=1;next} !found {next} "
+        + "awk -F, -v h=\"** Graphics info for pid $p [$name]\" -v user=" + (uid / 100000) + " '"
+        + "$0==h \" **\" || $0==h \" (user \" user \") **\" {found=1;next} $0==\"END_OF_HWUI_DUMP\" {ok=1;next} !found {next} "
         + "$0==\"---PROFILEDATA---\" {inside=!inside;s=e=0;print;next} "
         + "/DUMP TIMEOUT|Failure while dumping|RemoteException while dumping/ {print \"DUMP TIMEOUT\";next} "
         + "inside && $1==\"Flags\" {s=e=0;for(i=2;i<=NF;i++){if($i==\"IntendedVsync\")s=i; "

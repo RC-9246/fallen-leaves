@@ -11,7 +11,7 @@ import org.json.JSONObject;
 
 /** Fixed operations shared by the explicitly selected root and Shizuku backends. */
 final class AppMeasurements {
-  static final String BREAKDOWN = "process_breakdown", HISTORY = "process_history", RETURN = "process_return";
+  static final String BREAKDOWN = "process_breakdown", HISTORY = "process_history", RETURN = "process_return", FRAMES = "hwui_window_frames";
   enum Action {
     CATEGORIES(BREAKDOWN), THREE_HOURS(HISTORY), DAY(HISTORY), SNAPSHOT(RETURN), LAUNCH_AND_SAMPLE(RETURN);
     final String scope;
@@ -30,7 +30,7 @@ final class AppMeasurements {
   private static final Pattern STATE = Pattern.compile("^\\s*([A-Za-z][A-Za-z0-9 /_-]{0,28}):\\s*(?:[<]?[0-9.]+%)?\\s*\\(([0-9.BKMGTPBkmgptb/ -]+) over (\\d+)\\)\\s*$");
 
   static boolean scope(String scope) {
-    return BREAKDOWN.equals(scope) || HISTORY.equals(scope) || RETURN.equals(scope);
+    return BREAKDOWN.equals(scope) || HISTORY.equals(scope) || RETURN.equals(scope) || FRAMES.equals(scope);
   }
 
   static String local() {

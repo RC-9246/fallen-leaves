@@ -1,0 +1,29 @@
+{
+  "id": "health",
+  "name": "健康摘要",
+  "radius": 19,
+  "titleSize": 31,
+  "font": "sans-serif",
+  "day": {
+    "page": "#F2F2F7",
+    "surface": "#FFFFFF",
+    "ink": "#1C1C20",
+    "muted": "#61616B",
+    "rule": "#D8D8E1",
+    "leafAccent": "#217455",
+    "rootAccent": "#985136",
+    "leafSoft": "#E4F3EB",
+    "rootSoft": "#F7E9E1"
+  },
+  "night": {
+    "page": "#111114",
+    "surface": "#242427",
+    "ink": "#F5F5F7",
+    "muted": "#B9B9C2",
+    "rule": "#45454D",
+    "leafAccent": "#81D7AE",
+    "rootAccent": "#F3BA98",
+    "leafSoft": "#233C31",
+    "rootSoft": "#433128"
+  }
+}

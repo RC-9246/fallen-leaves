@@ -1,5 +1,6 @@
 package dev.pagetrim.app;
 
+import io.github.rootleaf.ui.UiMotion;
 import android.animation.ArgbEvaluator;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -32,12 +33,12 @@ final class MemoryDashboard extends LinearLayout {
   private final TextView fileCache, slab, psi;
   private MemStats latest;
 
-  MemoryDashboard(Context context) {
+  MemoryDashboard(Context context, io.github.rootleaf.ui.ThemePack theme) {
     super(context);
-    textColor = context.getColor(R.color.leaf_text);
-    secondaryColor = context.getColor(R.color.leaf_secondary);
-    ruleColor = context.getColor(R.color.leaf_rule);
-    normalColor = context.getColor(R.color.leaf_accent);
+    textColor = theme.ink;
+    secondaryColor = theme.muted;
+    ruleColor = theme.rule;
+    normalColor = theme.accent;
     warningColor = context.getColor(R.color.leaf_warning);
     dangerColor = context.getColor(R.color.leaf_danger);
     cacheLowColor = context.getColor(R.color.leaf_cache_low);
@@ -45,8 +46,8 @@ final class MemoryDashboard extends LinearLayout {
     preferences = context.getSharedPreferences("memory_dashboard", Context.MODE_PRIVATE);
     setOrientation(VERTICAL);
     GradientDrawable surface = new GradientDrawable();
-    surface.setColor(context.getColor(R.color.leaf_surface));
-    surface.setCornerRadius(dp(20));
+    surface.setColor(theme.surface);
+    surface.setCornerRadius(dp(theme.radius));
     surface.setStroke(dp(1), ruleColor);
     setBackground(surface);
     setPadding(dp(16), dp(4), dp(16), dp(12));
@@ -201,7 +202,7 @@ final class MemoryDashboard extends LinearLayout {
     }
 
     void setExpanded(boolean expanded) {
-      details.setVisibility(expanded ? View.VISIBLE : View.GONE);
+      UiMotion.disclose(details, expanded);
       toggle.setText(expanded ? "收起" : "展开");
       describe();
     }
@@ -251,8 +252,11 @@ final class MemoryDashboard extends LinearLayout {
         meter.setProgressTintList(ColorStateList.valueOf(color));
         lastColor = color;
       }
+      boolean wasVisible = meter.getVisibility() == View.VISIBLE;
       meter.setVisibility(part < 0 ? View.INVISIBLE : View.VISIBLE);
-      if (part >= 0 && part != meter.getProgress()) meter.setProgress(part);
+      if (part >= 0 && part != meter.getProgress()) {
+        meter.setProgress(part, wasVisible && meter.isLaidOut() && UiMotion.enabled(meter));
+      }
     }
   }
 }

@@ -1,5 +1,7 @@
 package dev.pagetrim.app;
 
+import io.github.rootleaf.ui.ThemePack;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -22,6 +24,7 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 public final class AppReviewActivity extends Activity {
+  private ThemePack theme;
   private static final int DETAILS = 510;
   private final ExecutorService worker = Executors.newSingleThreadExecutor();
   private LinearLayout body;
@@ -42,6 +45,7 @@ public final class AppReviewActivity extends Activity {
 
   @Override protected void onCreate(Bundle state) {
     super.onCreate(state);
+    theme = ThemePack.load(this, false);
     setTitle("应用使用与后台管理");
     ScrollView scroll = new ScrollView(this);
     body = new LinearLayout(this);
@@ -49,7 +53,7 @@ public final class AppReviewActivity extends Activity {
     int pad = Math.round(getResources().getDisplayMetrics().density * 16);
     body.setPadding(pad, pad, pad, pad);
     scroll.addView(body);
-    WindowLayout.setContent(this, scroll);
+    WindowLayout.setContent(this, scroll, theme);
     Button back = new Button(this);
     back.setText("返回运存");
     back.setOnClickListener(v -> finish());
@@ -57,8 +61,8 @@ public final class AppReviewActivity extends Activity {
     TextView title = new TextView(this);
     title.setText(getTitle());
     title.setTextSize(24);
-    title.setTextColor(getColor(R.color.leaf_text));
-    title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+    title.setTextColor(theme.ink);
+    title.setTypeface(theme.titleFace);
     body.addView(title);
     control(AppReview.REVIEW, "应用使用记录", Build.VERSION.SDK_INT < 26
         ? "查看最近 90 天的应用使用记录。此系统可在应用信息中查看存储占用。"
@@ -80,6 +84,9 @@ public final class AppReviewActivity extends Activity {
         "查看系统历史样本", true, () -> measurement(AppMeasurements.HISTORY));
     control(AppMeasurements.RETURN, "测量指定应用切回代价", "对照三阶段包名主进程的内存与缺页次数。可选择从桌面入口切回应用并记录启动计时。",
         "开始或继续对照", true, () -> measurement(AppMeasurements.RETURN));
+    control(AppMeasurements.FRAMES, "查看应用 HWUI 帧时长",
+        "按主进程查看系统留存的窗口帧、中位数和 P95。可先标记起点，再切换到目标应用操作。",
+        "选择应用查看帧时长", true, () -> measurement(AppMeasurements.FRAMES));
     status = new TextView(this);
     status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
     body.addView(status);
@@ -381,6 +388,21 @@ public final class AppReviewActivity extends Activity {
               .setPositiveButton("继续", (dlg, w) -> measure.run()).setNegativeButton("取消", null).show();
         } else measure.run();
       }).setNegativeButton("取消", null).show();
+    } else if (scope.equals(AppMeasurements.FRAMES)) {
+      new AlertDialog.Builder(this).setTitle(target.label + " · 窗口帧时长")
+          .setItems(new String[]{"查看近期帧", "标记本次起点", "查看起点后的新帧"}, (dialog, choice) ->
+              task("正在读取帧统计…", () -> {
+                AppReview.checkMeasurement(this, target, scope);
+                if (choice == 1) return DeviceReview.markFrames(this, target.pkg, !root);
+                if (root) return choice == 2 ? DeviceReview.frameStatsSince(this, target.pkg)
+                    : DeviceReview.frameStats(this, target.pkg);
+                String result = DeviceReview.frameStats(this, target.pkg, choice == 2, true,
+                    (app, from, until) -> AppShell.windowFrames(this, target,
+                        app.applicationInfo.processName, from, until));
+                AppReview.checkMeasurement(this, target, scope);
+                return result;
+              }, this::showMeasurement))
+          .setNegativeButton("取消", null).show();
     } else if (scope.equals(AppMeasurements.HISTORY)) {
       new AlertDialog.Builder(this).setTitle(target.label + " · 查询时间")
           .setItems(new String[]{"最近 3 小时", "最近 24 小时"}, (d, i) -> readMeasurement(target, root,

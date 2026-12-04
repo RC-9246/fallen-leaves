@@ -1,11 +1,12 @@
 package dev.pagetrim.app;
 
+import io.github.rootleaf.ui.ThemePack;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -29,6 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** All advanced scopes are manual, opt-in and kept separate from the service and tile. */
 public final class ScopeActivity extends Activity {
+  private ThemePack theme;
   static final String ROOTLESS = "rootless";
   private static final int MAX_DOCUMENTS = 32;
 
@@ -170,6 +172,7 @@ public final class ScopeActivity extends Activity {
   @Override
   protected void onCreate(Bundle b) {
     super.onCreate(b);
+    theme = ThemePack.load(this, false);
     rootless = getIntent().getBooleanExtra(ROOTLESS, false);
     prefs = getSharedPreferences("advanced_scopes_v1", MODE_PRIVATE);
     if (b != null) {
@@ -234,8 +237,8 @@ public final class ScopeActivity extends Activity {
     TextView v = new TextView(this);
     v.setText(value);
     v.setTextSize(size);
-    v.setTextColor(getColor(bold ? R.color.leaf_text : R.color.leaf_secondary));
-    if (bold) v.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+    v.setTextColor(bold ? theme.ink : theme.muted);
+    if (bold) v.setTypeface(theme.titleFace);
     return v;
   }
 
@@ -254,7 +257,7 @@ public final class ScopeActivity extends Activity {
     body.setOrientation(LinearLayout.VERTICAL);
     body.setPadding(dp(18), dp(14), dp(18), dp(24));
     scroll.addView(body);
-    WindowLayout.setContent(this, scroll);
+    WindowLayout.setContent(this, scroll, theme);
     body.addView(button(group == null ? "返回运存" : "返回功能分类", v -> { if (group == null) finish(); else leaveGroup(); }));
     body.addView(text(group == null ? (rootless ? "文件页与应用协作 · 免 Root" : "高级回收与设备复核") : group.title, 24, true));
     progress = text("", 14, false);

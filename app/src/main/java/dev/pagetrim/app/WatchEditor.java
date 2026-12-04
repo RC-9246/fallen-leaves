@@ -149,7 +149,7 @@ public final class WatchEditor {
       addView(lowMemoryOnly);
       group.setOnCheckedChangeListener((buttons, selected) -> {
         lowMemoryOnly.setEnabled(selected != reminder.getId());
-        localOptions.setVisibility(selected == local.getId() ? VISIBLE : GONE);
+        io.github.rootleaf.ui.UiMotion.disclose(localOptions, selected == local.getId());
       });
       TextView background = new TextView(activity);
       background.setPadding(0, pad / 2, 0, 0);

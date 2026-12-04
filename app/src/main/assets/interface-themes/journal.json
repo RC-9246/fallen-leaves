@@ -1,0 +1,29 @@
+{
+  "id": "journal",
+  "name": "自然手记",
+  "radius": 7,
+  "titleSize": 29,
+  "font": "serif",
+  "day": {
+    "page": "#F6F1E6",
+    "surface": "#FCF9F0",
+    "ink": "#37352A",
+    "muted": "#696555",
+    "rule": "#D9D1BE",
+    "leafAccent": "#3F6A44",
+    "rootAccent": "#854C34",
+    "leafSoft": "#E8EAD8",
+    "rootSoft": "#EFE2D2"
+  },
+  "night": {
+    "page": "#24231E",
+    "surface": "#2C2A22",
+    "ink": "#F2EDDF",
+    "muted": "#BFB9A8",
+    "rule": "#514D40",
+    "leafAccent": "#C0D5A4",
+    "rootAccent": "#E8BC9B",
+    "leafSoft": "#373D2D",
+    "rootSoft": "#493A30"
+  }
+}

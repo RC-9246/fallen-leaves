@@ -1,0 +1,29 @@
+{
+  "id": "instrument",
+  "name": "专业仪表",
+  "radius": 8,
+  "titleSize": 25,
+  "font": "monospace",
+  "day": {
+    "page": "#EAF0ED",
+    "surface": "#F8FBF9",
+    "ink": "#182D25",
+    "muted": "#486052",
+    "rule": "#B8CAC0",
+    "leafAccent": "#195D40",
+    "rootAccent": "#854726",
+    "leafSoft": "#DCECE2",
+    "rootSoft": "#F0E3D9"
+  },
+  "night": {
+    "page": "#101814",
+    "surface": "#19231D",
+    "ink": "#E2F4E7",
+    "muted": "#B0C5B4",
+    "rule": "#34473B",
+    "leafAccent": "#B0EDBC",
+    "rootAccent": "#F2BD98",
+    "leafSoft": "#253C2E",
+    "rootSoft": "#46352B"
+  }
+}
