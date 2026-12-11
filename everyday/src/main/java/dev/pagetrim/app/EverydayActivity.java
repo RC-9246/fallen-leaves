@@ -48,7 +48,7 @@ public final class EverydayActivity extends Activity implements EverydaySession.
       new Runnable() {
         @Override
         public void run() {
-          if (started && welcome == null && !pages.isStorage()) {
+          if (started && welcome == null && pages.page() == EverydayPages.MEMORY) {
             if (sheet == null) session.refresh();
             handler.postDelayed(this, 1000);
           }
@@ -140,7 +140,9 @@ public final class EverydayActivity extends Activity implements EverydaySession.
         : HomeWidget.Destination.named(saved.getString("pendingWidget"));
     boolean storageTab = shortcut == null ? getIntent().getBooleanExtra(OPEN_STORAGE, false) : shortcut.storage();
     if (saved != null) storageTab = saved.getBoolean("storageTab");
-    pages = new EverydayPages(ui, scroll, storage, storageTab, this::pageChanged);
+    int initialPage = storageTab ? EverydayPages.STORAGE : EverydayPages.MEMORY;
+    if (saved != null) initialPage = saved.getInt("homePage", initialPage);
+    pages = new EverydayPages(ui, scroll, storage, OrganizerActivity.menu(ui), initialPage, this::pageChanged);
     root.addView(pages, new FrameLayout.LayoutParams(-1, -1));
     setContentView(root);
     changed();
@@ -153,7 +155,7 @@ public final class EverydayActivity extends Activity implements EverydaySession.
               width > 600 ? ui.dp(600) : -1, -1, Gravity.CENTER_HORIZONTAL));
     } else if (shortcut != null) {
       navigate(shortcut);
-    } else if (!storageTab && saved != null && saved.containsKey("sheet")) {
+    } else if (pages.page() == EverydayPages.MEMORY && saved != null && saved.containsKey("sheet")) {
       Bundle restored = saved.getBundle("sheet");
       if (restored != null) root.post(() -> showPanel(restored.getString("page"), restored));
     }
@@ -174,7 +176,7 @@ public final class EverydayActivity extends Activity implements EverydaySession.
           welcome = null;
           pages.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
           pageChanged();
-          if (!pages.isStorage() && !pages.isInTouchMode()) scopeRow.requestFocus();
+          if (pages.page() == EverydayPages.MEMORY && !pages.isInTouchMode()) scopeRow.requestFocus();
         };
     if (UiMotion.enabled(welcome)) {
       welcome.animate().alpha(0f).setDuration(190).withEndAction(finish).start();
@@ -243,7 +245,7 @@ public final class EverydayActivity extends Activity implements EverydaySession.
   }
 
   private void showPanel(String screen, Bundle restored) {
-    if (sheet != null || welcome != null || pages.isStorage() || isFinishing() || isDestroyed())
+    if (sheet != null || welcome != null || pages.page() != EverydayPages.MEMORY || isFinishing() || isDestroyed())
       return;
     View anchor =
         "scope".equals(screen) ? scopeRow : "recent".equals(screen) ? lastRow : historyButton;
@@ -271,7 +273,7 @@ public final class EverydayActivity extends Activity implements EverydaySession.
 
   private void syncBack() {
     if (Build.VERSION.SDK_INT < 33) return;
-    boolean intercept = welcome != null || sheet != null || pages.isStorage();
+    boolean intercept = welcome != null || sheet != null || pages.page() != EverydayPages.MEMORY;
     if (intercept && unregisterBack == null)
       unregisterBack = ModernBack.bind(this, this::onBackPressed);
     else if (!intercept && unregisterBack != null) {
@@ -284,8 +286,8 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     syncBack();
     handler.removeCallbacks(sample);
     if (!started || welcome != null) return;
-    if (pages.isStorage()) storage.refresh();
-    else handler.post(sample);
+    if (pages.page() == EverydayPages.STORAGE) storage.refresh();
+    else if (pages.page() == EverydayPages.MEMORY) handler.post(sample);
   }
 
   @Override
@@ -303,7 +305,7 @@ public final class EverydayActivity extends Activity implements EverydaySession.
       sheet.close(false);
       return;
     }
-    pages.showStorage(target.storage());
+    pages.show(target.storage() ? EverydayPages.STORAGE : EverydayPages.MEMORY);
     if (welcome != null) return;
     if (target == HomeWidget.Destination.CLEAN) smartClean();
     if (target == HomeWidget.Destination.ANALYSIS)
@@ -314,14 +316,16 @@ public final class EverydayActivity extends Activity implements EverydaySession.
   public void onBackPressed() {
     if (welcome != null) finishWelcome(CleanupPlan.MANUAL);
     else if (sheet != null) sheet.back();
-    else if (pages.isStorage()) pages.showStorage(false);
+    else if (pages.page() != EverydayPages.MEMORY) pages.show(EverydayPages.MEMORY);
     else super.onBackPressed();
   }
 
   @Override
   protected void onSaveInstanceState(Bundle out) {
     super.onSaveInstanceState(out);
-    out.putBoolean("storageTab", afterSheet == null ? pages.isStorage() : afterSheet.storage());
+    int targetPage = pages.page();
+    if (afterSheet != null) targetPage = afterSheet.storage() ? EverydayPages.STORAGE : EverydayPages.MEMORY;
+    out.putInt("homePage", targetPage);
     if (afterSheet != null) out.putString("pendingWidget", afterSheet.name());
     if (welcome != null && !leavingWelcome) out.putBundle("welcome", welcome.draft());
     if (sheet != null && !sheet.closing()) out.putBundle("sheet", sheet.save());
@@ -335,14 +339,14 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     session.listener = this;
     changed();
     if (welcome != null) session.refresh();
-    if (!pages.isStorage()) handler.post(sample);
+    if (pages.page() == EverydayPages.MEMORY) handler.post(sample);
   }
 
   @Override
   protected void onResume() {
     super.onResume();
     if (sheet != null) sheet.active(true);
-    if (pages.isStorage() && welcome == null) storage.refresh();
+    if (pages.page() == EverydayPages.STORAGE && welcome == null) storage.refresh();
   }
 
   @Override
@@ -403,7 +407,7 @@ public final class EverydayActivity extends Activity implements EverydaySession.
       seenCompletion = session.completed;
       clean.complete();
       UiMotion.enter(overview, 0);
-      if (!session.history.isEmpty() && !pages.isStorage() && welcome == null)
+      if (!session.history.isEmpty() && pages.page() == EverydayPages.MEMORY && welcome == null)
         clean.announceForAccessibility(session.history.get(0).outcome());
     }
     EverydayStyle.set(notice, session.notice);

@@ -2,13 +2,13 @@
 
 落叶是一款离线 Android 清理应用。打开首页就能看到可用运行内存，点「智能清理」即可按自己的选择整理。底部的「存储清理」可以查看哪些文件占空间。支持 Android 7.0 及以上，无需 Root 或 Shizuku。
 
-**[下载落叶 2.0.1](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.1/Fallen-Leaves-2.0.1.apk)** · [下载落叶 Lite 2.0.0](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.0/Fallen-Leaves-Lite-2.0.0.apk) · [发行说明和源码包](https://github.com/RC-9246/fallen-leaves/releases/tag/v2.0.1) · [SHA-256 校验](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.1/SHA256SUMS) · [English](README.md)
+**[下载落叶 2.1.0](https://github.com/RC-9246/fallen-leaves/releases/download/v2.1.0/Fallen-Leaves-2.1.0.apk)** · [下载落叶 Lite 2.0.0](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.0/Fallen-Leaves-Lite-2.0.0.apk) · [发行说明和源码包](https://github.com/RC-9246/fallen-leaves/releases/tag/v2.1.0) · [SHA-256 校验](https://github.com/RC-9246/fallen-leaves/releases/download/v2.1.0/SHA256SUMS) · [English](README.md)
 
 ## 我该装哪个？
 
 | 应用 | 适合谁 | 旧版怎么升 |
 | --- | --- | --- |
-| **落叶** | 想一键整理运存、查看文件占用的人。第一次安装就选这个。 | 落叶 2.0.0 和带「智能清理」首页的 1.4.0 都可直接覆盖升级。包名为 `dev.pagetrim.everyday`。 |
+| **落叶** | 想一键整理运存、查看文件占用的人。第一次安装就选这个。 | 落叶 2.0.x 和带「智能清理」首页的 1.4.0 都可直接覆盖升级。包名为 `dev.pagetrim.everyday`。 |
 | **落叶 Lite** | 想看详细运存指标、测应用切回或使用 Shizuku 工具的人。原有的可选 Root 工具也在这里。 | 原先从 GitHub 安装落叶 1.8.4 或更早的同包名版本，直接安装 Lite。包名为 `dev.pagetrim.app`。 |
 
 两款应用可以并装。覆盖安装对应版本会沿用该应用的设置和记录。[Lite 使用手册](docs/LITE.zh-CN.md)
@@ -18,6 +18,14 @@
 1. **选择清理项目。** 首次打开可以直接用推荐设置，也可以逐项选择。推荐设置会整理落叶自己用完的运行内存，并在检查文件时预选旧临时文件。
 2. **整理运行内存。** 首页的「清理范围」会列出系统当前能确认在后台、可参与整理的应用。「高级选项」里可以调整完整应用清单和文件预选。Android 14 及以上由系统管理其他应用的进程。两款落叶使用相同的可用运存口径，读数单位为 GiB。
 3. **查看存储占用。** 在「存储清理 → 存储分析」选一个文件夹，即可按类型查看大小、数量和最大的三个文件，之后可以点「重新分析」更新。分析只需要读取权限。清理文件时可以另选文件夹，核对清单并确认后才会删除。页面还提供大文件、应用缓存和系统空间管理入口。
+
+## 应用整理
+
+底部「应用整理」收纳三个工具。打开相应工具后可按需授权。
+
+- **通知整理**按应用和系统提供的通知类别展示当前通知。点一组，勾选要清除的项目后确认，也可以打开该类别的系统通知设置。正在进行的通知和分组摘要会保留。通知内容仅在本机查看。
+- **闲置应用**使用系统近一年的使用记录，可筛选至少 30 天或 90 天未使用的用户应用。「全部应用」也列出没有可读记录的项目。点应用可标记保留、核对当前权限，或前往系统应用详情决定是否卸载。已保留的应用可随时移出。
+- **权限管理**可按位置、相机、麦克风等类别查看桌面应用请求的敏感权限和当前授权状态。点「去系统修改」进入该应用的系统详情，调整权限后返回即可查看新状态。
 
 ## 把落叶放到桌面
 

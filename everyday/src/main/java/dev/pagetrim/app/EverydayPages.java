@@ -18,36 +18,34 @@ import dev.pagetrim.everyday.R;
 import io.github.rootleaf.ui.SlidingSelection;
 import io.github.rootleaf.ui.UiMotion;
 
-/**
- * Both scroll views stay in the same window. Reversing a tab change starts at its current frame.
- */
+/** All three pages stay in the same window. Reversing a tab change starts at its current frame. */
 final class EverydayPages extends LinearLayout {
   private static final PathInterpolator EASE = new PathInterpolator(.24f, .72f, .20f, 1f);
   private final EverydayStyle ui;
-  private final ViewGroup memory, storage;
+  static final int MEMORY = 0, STORAGE = 1, ORGANIZER = 2;
+  private final ViewGroup[] screens;
   private final View touchGuard;
   private final SlidingSelection tabs;
   private final Runnable changed;
   private ValueAnimator motion;
-  private boolean showingStorage;
+  private int selected;
   private float progress;
 
   EverydayPages(
       EverydayStyle ui,
       ViewGroup memory,
       ViewGroup storage,
-      boolean initialStorage,
+      ViewGroup organizer,
+      int initialPage,
       Runnable changed) {
     super(ui.context);
     this.ui = ui;
-    this.memory = memory;
-    this.storage = storage;
+    screens = new ViewGroup[] {memory, storage, organizer};
     this.changed = changed;
-    this.showingStorage = initialStorage;
+    selected = initialPage >= MEMORY && initialPage <= ORGANIZER ? initialPage : MEMORY;
     setOrientation(VERTICAL);
     FrameLayout content = new FrameLayout(getContext());
-    content.addView(memory, new FrameLayout.LayoutParams(-1, -1));
-    content.addView(storage, new FrameLayout.LayoutParams(-1, -1));
+    for (ViewGroup screen : screens) content.addView(screen, new FrameLayout.LayoutParams(-1, -1));
     touchGuard = new View(getContext());
     touchGuard.setClickable(true);
     touchGuard.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -61,8 +59,9 @@ final class EverydayPages extends LinearLayout {
     tray.setStroke(ui.dp(1), ui.line);
     tabs.setBackground(tray);
     ui.pad(tabs, 4, 4, 4, 4);
-    tabs.addOption(tab("运行内存", R.drawable.mark_spark, false));
-    tabs.addOption(tab("存储清理", R.drawable.mark_folder, true));
+    tabs.addOption(tab("运行内存", R.drawable.mark_spark, MEMORY));
+    tabs.addOption(tab("存储清理", R.drawable.mark_folder, STORAGE));
+    tabs.addOption(tab("应用整理", R.drawable.mark_apps, ORGANIZER));
     footer.addView(
         tabs,
         new FrameLayout.LayoutParams(
@@ -73,12 +72,13 @@ final class EverydayPages extends LinearLayout {
     if (Build.VERSION.SDK_INT >= 28) {
       memory.setAccessibilityPaneTitle("运行内存");
       storage.setAccessibilityPaneTitle("存储清理");
+      organizer.setAccessibilityPaneTitle("应用整理");
     }
     selectControls();
     settle();
   }
 
-  private Button tab(String label, int icon, boolean opensStorage) {
+  private Button tab(String label, int icon, int index) {
     Button b = new Button(getContext());
     b.setAllCaps(false);
     b.setText(label);
@@ -100,27 +100,30 @@ final class EverydayPages extends LinearLayout {
     b.setCompoundDrawableTintList(ink);
     b.setCompoundDrawablePadding(ui.dp(2));
     ui.pad(b, 4, 5, 4, 5);
-    b.setOnClickListener(v -> showStorage(opensStorage));
+    b.setOnClickListener(v -> show(index));
     return b;
   }
 
-  boolean isStorage() {
-    return showingStorage;
+  int page() {
+    return selected;
   }
 
-  void showStorage(boolean next) {
-    if (showingStorage == next) return;
-    showingStorage = next;
+  void show(int next) {
+    if (selected == next) return;
+    selected = next;
     cancelMotion();
     selectControls();
     if (UiMotion.enabled(this)) {
       position(progress);
-      memory.setVisibility(VISIBLE);
-      storage.setVisibility(VISIBLE);
+      for (int i = 0; i < screens.length; i++) {
+        boolean inPath =
+            i >= Math.floor(Math.min(progress, next)) && i <= Math.ceil(Math.max(progress, next));
+        screens[i].setVisibility(inPath ? VISIBLE : INVISIBLE);
+      }
       touchGuard.setVisibility(VISIBLE);
-      float end = next ? 1f : 0f;
+      float end = next;
       motion = ValueAnimator.ofFloat(progress, end);
-      motion.setDuration(Math.max(1, Math.round(220 * Math.abs(end - progress))));
+      motion.setDuration(Math.max(1, Math.round(220 * Math.min(1.25f, Math.abs(end - progress)))));
       motion.setInterpolator(EASE);
       motion.addUpdateListener(a -> position((float) a.getAnimatedValue()));
       motion.addListener(
@@ -137,25 +140,28 @@ final class EverydayPages extends LinearLayout {
   }
 
   private void selectControls() {
-    tabs.select(showingStorage ? 1 : 0);
-    ViewGroup shown = showingStorage ? storage : memory, hidden = showingStorage ? memory : storage;
-    hidden.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-    hidden.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-    shown.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-    shown.setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+    tabs.select(selected);
+    for (int i = 0; i < screens.length; i++) {
+      boolean active = selected == i;
+      screens[i].setImportantForAccessibility(
+          active
+              ? IMPORTANT_FOR_ACCESSIBILITY_AUTO
+              : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+      screens[i].setDescendantFocusability(
+          active ? FOCUS_AFTER_DESCENDANTS : FOCUS_BLOCK_DESCENDANTS);
+    }
   }
 
   private void position(float value) {
     progress = value;
     int offset = getLayoutDirection() == LAYOUT_DIRECTION_RTL ? -getWidth() : getWidth();
-    memory.setTranslationX(-offset * value);
-    storage.setTranslationX(offset * (1f - value));
+    for (int i = 0; i < screens.length; i++) screens[i].setTranslationX(offset * (i - value));
   }
 
   private void settle() {
-    position(showingStorage ? 1f : 0f);
-    memory.setVisibility(showingStorage ? INVISIBLE : VISIBLE);
-    storage.setVisibility(showingStorage ? VISIBLE : INVISIBLE);
+    position(selected);
+    for (int i = 0; i < screens.length; i++)
+      screens[i].setVisibility(i == selected ? VISIBLE : INVISIBLE);
     touchGuard.setVisibility(GONE);
   }
 
