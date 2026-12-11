@@ -44,6 +44,11 @@ public final class PublicMemoryTest {
   }
 
   public static void main(String[] args) throws Exception {
+    // OnePlus 8T sample from the shared kernel counter. Every edition uses this unit.
+    java.util.Map<String, Long> displaySample = new java.util.HashMap<>();
+    MemStats.readMeminfo(new BufferedReader(new StringReader("MemAvailable: 6586084 kB\n")), displaySample);
+    expect("6.28 GiB", ByteSize.binary(displaySample.get("MemAvailable")));
+    expect("6.67 GiB", ByteSize.binary(7163609088L));
     java.text.DateFormat markerTime = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT);
     markerTime.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
     for (WatchService.Mode mode : WatchService.Mode.values()) {

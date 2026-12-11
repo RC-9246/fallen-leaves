@@ -26,6 +26,7 @@ import java.util.function.Consumer;
 public final class AppReviewActivity extends Activity {
   private ThemePack theme;
   private static final int DETAILS = 510;
+  static final String OPEN_RETURN_STUDY = "dev.pagetrim.app.OPEN_RETURN_STUDY";
   private final ExecutorService worker = Executors.newSingleThreadExecutor();
   private LinearLayout body;
   private TextView status;
@@ -82,7 +83,7 @@ public final class AppReviewActivity extends Activity {
         "选择应用和读取权限", true, () -> measurement(AppMeasurements.BREAKDOWN));
     control(AppMeasurements.HISTORY, "查看指定应用历史内存", "读取 Android 为当前应用版本积累的 PSS、USS、RSS 和采样数。",
         "查看系统历史样本", true, () -> measurement(AppMeasurements.HISTORY));
-    control(AppMeasurements.RETURN, "测量指定应用切回代价", "对照三阶段包名主进程的内存与缺页次数。可选择从桌面入口切回应用并记录启动计时。",
+    Switch returnStudy = control(AppMeasurements.RETURN, "测量指定应用切回代价", "对照三阶段包名主进程的内存与缺页次数。可选择从桌面入口切回应用并记录启动计时。",
         "开始或继续对照", true, () -> measurement(AppMeasurements.RETURN));
     control(AppMeasurements.FRAMES, "查看应用 HWUI 帧时长",
         "按主进程查看系统留存的窗口帧、中位数和 P95。可先标记起点，再切换到目标应用操作。",
@@ -96,10 +97,16 @@ public final class AppReviewActivity extends Activity {
       waitingForGrant = state.getBoolean("waiting");
       returningFromDetails = state.getBoolean("returning");
       status.setText(state.getString("status", ""));
+    } else if (OPEN_RETURN_STUDY.equals(getIntent().getAction())) {
+      scroll.post(() -> {
+        if (isFinishing() || isDestroyed()) return;
+        scroll.scrollTo(0, returnStudy.getTop());
+        if (returnStudy.isChecked()) measurement(AppMeasurements.RETURN);
+      });
     }
   }
 
-  private void control(String key, String title, String note, String action, boolean supported, Runnable callback) {
+  private Switch control(String key, String title, String note, String action, boolean supported, Runnable callback) {
     Switch toggle = new Switch(this);
     toggle.setText(title);
     toggle.setChecked(supported && AppReview.enabled(this, key));
@@ -117,6 +124,7 @@ public final class AppReviewActivity extends Activity {
       getSharedPreferences(AppReview.PREFS, MODE_PRIVATE).edit().putBoolean(key, on).apply();
       button.setEnabled(on);
     });
+    return toggle;
   }
 
   @Override protected void onResume() {

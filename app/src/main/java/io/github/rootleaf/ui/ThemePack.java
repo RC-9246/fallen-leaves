@@ -23,10 +23,12 @@ import org.json.JSONObject;
 public final class ThemePack {
     public enum Design {
         NATIVE("native", "原生概览"), JOURNAL("journal", "自然手记"), INSTRUMENT("instrument", "专业仪表"),
-        HEALTH("health", "健康摘要"), SETTINGS("settings", "分组设置"), STOCKS("stocks", "股市式趋势");
+        HEALTH("health", "健康摘要"), SETTINGS("settings", "分组设置"), STOCKS("stocks", "股市式趋势"),
+        RETURN_DIGEST("return-digest", "切回摘要 · iOS 15");
         public final String id, label;
         Design(String id, String label) { this.id = id; this.label = label; }
         public static Design from(Object id) {
+            if (id == null) return RETURN_DIGEST;
             for (Design design : values()) if (design.id.equals(id)) return design;
             return NATIVE;
         }

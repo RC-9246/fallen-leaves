@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name" translatable="false">Fallen Leaves</string>
+    <string name="app_name" translatable="false">落叶 Lite</string>
     <string name="memory_description">查看可用运存，打开监控设置。</string>
     <string name="root_memory_description">查看文件页缓存，打开 Root 回收确认。</string>
 </resources>

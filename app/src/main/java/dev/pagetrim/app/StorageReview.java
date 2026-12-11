@@ -29,7 +29,8 @@ import java.util.List;
 
 final class StorageReview {
   static final String AUTHORITY = "com.android.externalstorage.documents";
-  private static final int MAX_ENTRIES = 12000, MAX_CANDIDATES = 100;
+  static final int MAX_ENTRIES = 12000;
+  private static final int MAX_CANDIDATES = 100;
   private static final String[] COLUMNS = { Document.COLUMN_DOCUMENT_ID,
       Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE,
       Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS };
@@ -52,7 +53,7 @@ final class StorageReview {
     final List<Item> candidates = new ArrayList<>(), largest = new ArrayList<>();
     long bytes;
     int files, unknownSize, unavailable;
-    boolean limited;
+    boolean limited, traversalLimited;
   }
 
   private static String checkTree(Context context, Uri tree) throws IOException {
@@ -122,8 +123,12 @@ final class StorageReview {
   }
 
   static Scan scan(Context context, Uri tree, EnumSet<StorageReviewPolicy.Kind> scopes, CancellationSignal cancel) throws IOException {
+    return scan(context, tree, scopes, cancel, null);
+  }
+
+  static Scan scan(Context context, Uri tree, EnumSet<StorageReviewPolicy.Kind> scopes, CancellationSignal cancel, StorageBreakdown breakdown) throws IOException {
     String root = checkTree(context, tree);
-    boolean writable = canWrite(context, tree);
+    boolean writable = !scopes.isEmpty() && canWrite(context, tree);
     Scan scan = new Scan();
     ArrayDeque<String> folders = new ArrayDeque<>();
     folders.add(root);
@@ -143,6 +148,7 @@ final class StorageReview {
           cancel.throwIfCanceled();
           if (++visited > MAX_ENTRIES) {
             scan.limited = true;
+            scan.traversalLimited = true;
             folders.clear();
             break;
           }
@@ -156,18 +162,20 @@ final class StorageReview {
             continue;
           }
           long size = number(c, 3), modified = number(c, 4);
+          if (breakdown != null) breakdown.add(name, mime, size);
           scan.files++;
           if (size < 0) scan.unknownSize++;
           else {
-            scan.bytes += size;
+            scan.bytes = scan.bytes > Long.MAX_VALUE - size ? Long.MAX_VALUE : scan.bytes + size;
             if (size > 0 && (scan.largest.size() < 5 || size > scan.largest.get(4).size)) {
               scan.largest.add(new Item(id, size, modified, null, null));
               scan.largest.sort(Comparator.comparingLong((Item i) -> i.size).reversed());
               if (scan.largest.size() > 5) scan.largest.remove(5);
             }
           }
+          if (!writable || !deletable(c)) continue;
           StorageReviewPolicy.Kind kind = StorageReviewPolicy.classify(id, mime, size, modified, now);
-          if (!writable || !deletable(c) || !scopes.contains(kind)) continue;
+          if (!scopes.contains(kind)) continue;
           // Beyond the preview limit avoid opening additional files just to count them.
           if (scan.candidates.size() == MAX_CANDIDATES || inspected >= 250) {
             scan.limited = true;
@@ -222,7 +230,7 @@ final class StorageReview {
       }
     }
     int remaining = selected.size() - deleted - skipped;
-    return "已删除 " + deleted + " 个文件，所选文件大小合计 " + MainActivity.fmt(bytes) + "。跳过 "
+    return "已删除 " + deleted + " 个文件，所选文件大小合计 " + ByteSize.binary(bytes) + "。跳过 "
         + skipped + " 个。" + (remaining > 0 ? "未处理 " + remaining + " 个。" : "");
   }
 

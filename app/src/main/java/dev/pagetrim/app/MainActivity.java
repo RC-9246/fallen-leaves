@@ -3,6 +3,7 @@ package dev.pagetrim.app;
 import io.github.rootleaf.ui.ThemePack;
 import io.github.rootleaf.ui.ThemeHome;
 import io.github.rootleaf.ui.UiMotion;
+import io.github.rootleaf.ui.SlidingSelection;
 
 import android.Manifest;
 import android.app.Activity;
@@ -14,7 +15,6 @@ import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -88,7 +88,8 @@ public final class MainActivity extends Activity implements ThemePack.Host {
   private LinearLayout[] pages;
   private int visibleTab = -1;
   private TextView diskAvailable, diskTotal;
-  private LinearLayout body, nav;
+  private LinearLayout body;
+  private SlidingSelection nav;
   private TextView monitorNote, progress, rootButton, runSelection;
   private MemoryDashboard dashboard;
   private AlertDialog watchDialog, manualDialog;
@@ -416,7 +417,7 @@ public final class MainActivity extends Activity implements ThemePack.Host {
     screen.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
     drawPage();
     line(screen);
-    nav = row();
+    nav = new SlidingSelection(this, uiColor(R.color.leaf_soft), 14, getColorStateList(R.color.leaf_ripple));
     nav.setBackgroundColor(uiColor(R.color.leaf_surface));
     pad(nav, 12, 4);
     int[] selected = {android.R.attr.state_selected};
@@ -428,26 +429,21 @@ public final class MainActivity extends Activity implements ThemePack.Host {
       TextView n =
           button(
               TABS[i],
-              i == tab ? R.color.leaf_soft : R.color.leaf_surface,
-              i == tab ? R.color.leaf_accent : R.color.leaf_secondary,
+              R.color.leaf_surface,
+              R.color.leaf_secondary,
               v -> {
                 if (tab != next) {
-                  nav.getChildAt(tab).setSelected(false);
                   tab = next;
-                  v.setSelected(true);
+                  nav.select(next);
                   drawPage();
                   scroll.scrollTo(0, 0);
                   update();
                 }
               });
-      StateListDrawable surface = new StateListDrawable();
-      surface.addState(selected, shape(R.color.leaf_soft, 14, 0));
-      surface.addState(other, shape(R.color.leaf_surface, 14, 0));
-      n.setBackground(new RippleDrawable(getColorStateList(R.color.leaf_ripple), surface, null));
       n.setTextColor(tabLabels);
-      n.setSelected(i == tab);
-      flex(nav, n);
+      nav.addOption(n);
     }
+    nav.select(tab);
     add(screen, nav);
     WindowLayout.setContent(this, screen, theme);
     update();
@@ -494,8 +490,15 @@ public final class MainActivity extends Activity implements ThemePack.Host {
   }
 
   private void memoryPage() {
-    themeHome = new ThemeHome(this, theme, trendSamples.homeReadings, false,
-        "自动监控", () -> openMonitor(null), "操作记录", () -> nav.getChildAt(2).performClick());
+    if (theme.design == ThemePack.Design.RETURN_DIGEST) {
+      themeHome = new ThemeHome(this, theme, trendSamples.homeReadings, false,
+          "测量切回", () -> startActivity(new Intent(this, AppReviewActivity.class)
+              .setAction(AppReviewActivity.OPEN_RETURN_STUDY)),
+          "全部切回记录", () -> ReturnDigest.showAll(this, theme), new ReturnDigest(this, theme, 3));
+    } else {
+      themeHome = new ThemeHome(this, theme, trendSamples.homeReadings, false,
+          "自动监控", () -> openMonitor(null), "操作记录", () -> nav.getChildAt(2).performClick());
+    }
     add(body, themeHome);
     gap(body, 12);
     dashboard = new MemoryDashboard(this, theme);
@@ -884,13 +887,7 @@ public final class MainActivity extends Activity implements ThemePack.Host {
         + "  " + entry.optString("action");
   }
 
-  static String fmt(long n) {
-    if (n < 0) return "—";
-    if (n >= (1L << 30)) return String.format(Locale.ROOT, "%.2f GiB", n / (double) (1L << 30));
-    if (n >= (1L << 20)) return String.format(Locale.ROOT, "%.1f MiB", n / (double) (1L << 20));
-    if (n >= 1024) return String.format(Locale.ROOT, "%.0f KiB", n / 1024.0);
-    return n + " B";
-  }
+  static String fmt(long n) { return ByteSize.binary(n); }
 
   private void storagePage() {
     heading("存储清理");
@@ -938,6 +935,9 @@ public final class MainActivity extends Activity implements ThemePack.Host {
 
   private void historyPage(JSONArray entries) {
     heading("操作记录");
+    add(body, button("查看切回摘要", R.color.leaf_soft, R.color.leaf_accent,
+        v -> ReturnDigest.showAll(this, theme)));
+    gap(body, 10);
     if (entries.length() == 0) {
       LinearLayout c = card(R.color.leaf_surface);
       add(c, text("暂无操作记录", 17, R.color.leaf_text, true));
@@ -1095,8 +1095,8 @@ public final class MainActivity extends Activity implements ThemePack.Host {
 
   private void notificationSettings() {
     new AlertDialog.Builder(this).setTitle("需要允许通知")
-        .setMessage(Build.VERSION.SDK_INT >= 26 ? "在系统设置中启用落叶的通知以及对应的监控与提醒频道，然后重新开启监控。"
-            : "请在系统应用信息中启用落叶的通知，然后重新开启监控。")
+        .setMessage(Build.VERSION.SDK_INT >= 26 ? "在系统设置中启用「落叶 Lite」的通知以及对应的监控与提醒频道，然后重新开启监控。"
+            : "请在系统应用信息中启用「落叶 Lite」的通知，然后重新开启监控。")
         .setNegativeButton("取消", null)
         .setPositiveButton("通知设置", (d, w) -> {
           if (Build.VERSION.SDK_INT >= 26) {
@@ -1218,7 +1218,7 @@ public final class MainActivity extends Activity implements ThemePack.Host {
     if (Build.VERSION.SDK_INT < 26) { chooseApp(); return; }
     if (!StorageRanking.hasUsageAccess(this)) {
       new AlertDialog.Builder(this).setTitle("允许读取应用占用")
-          .setMessage("在系统的“使用情况访问权限”中允许落叶读取应用占用。排行在本机计算。也可以直接按名称选择应用。")
+          .setMessage("在系统的“使用情况访问权限”中允许「落叶 Lite」读取应用占用。排行在本机计算。也可以直接按名称选择应用。")
           .setPositiveButton("打开授权设置", (d, w) -> {
             try {
               returnToRanking = true;

@@ -3,7 +3,7 @@
 #include <malloc.h>
 
 // Introduced after the minimum SDK. Resolve at runtime on the actual allocator.
-JNIEXPORT jint JNICALL Java_dev_pagetrim_app_Cooperative_purgeAllocator(JNIEnv *env, jclass type) {
+JNIEXPORT jint JNICALL Java_dev_pagetrim_app_ProcessMemory_purgeAllocator(JNIEnv *env, jclass type) {
     (void)env;
     (void)type;
     typedef int (*mallopt_fn)(int, int);

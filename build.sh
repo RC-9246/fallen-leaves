@@ -3,18 +3,36 @@ set -euo pipefail
 export TZ=UTC
 
 project_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
-source_dir="$project_dir/app/src/main"
+shared_dir="$project_dir/app/src/main"
 build_dir="$project_dir/build"
 mode=${1:-release}
+edition=${2:-standard}
 
 die() {
     printf 'Fallen Leaves build: %s\n' "$*" >&2
     exit 1
 }
 
-if [[ $# -gt 1 || ( $mode != release && $mode != debug ) ]]; then
-    die "usage: $0 [release|debug]"
+if [[ $# -gt 2 || ( $mode != release && $mode != debug ) ]]; then
+    die "usage: $0 [release|debug] [standard|lite]"
 fi
+case $edition in
+    standard|everyday)
+        edition=standard
+        source_dir="$project_dir/everyday/src/main"
+        package=dev.pagetrim.everyday
+        apk_base=Fallen-Leaves
+        lockfile="$project_dir/everyday/dependencies.lock"
+        ;;
+    lite|professional)
+        edition=lite
+        source_dir="$shared_dir"
+        package=dev.pagetrim.app
+        apk_base=Fallen-Leaves-Lite
+        lockfile="$project_dir/dependencies.lock"
+        ;;
+    *) die "unknown edition: $edition" ;;
+esac
 
 sdk_dir=
 for candidate in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" \
@@ -86,7 +104,7 @@ fi
 "$build_tools/aapt2" link "${link_args[@]}" "$stage/resources.zip"
 
 badging=$("$build_tools/aapt2" dump badging "$stage/unsigned.apk")
-[[ $badging == "package: name='dev.pagetrim.app'"* ]] || die 'expected manifest package dev.pagetrim.app'
+[[ $badging == "package: name='$package'"* ]] || die "expected manifest package $package"
 min_sdk=$(printf '%s\n' "$badging" | sed -n "s/^minSdkVersion:'\([0-9][0-9]*\)'$/\1/p")
 [[ -n $min_sdk ]] || die 'unable to read the minimum SDK from the linked manifest'
 
@@ -101,14 +119,16 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
     cc="$clang_bin/${target}${min_sdk}-clang"
     flags=(-std=c11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -Os -Wall -Wextra -Werror
            -Wl,-z,max-page-size=16384 -Wl,-z,relro,-z,now -s)
-    "$cc" "${flags[@]}" -fPIE -pie "$source_dir/c/ashmem_tool.c" -o "$stage/lib/$abi/libfallenashmem.so"
-    "$cc" "${flags[@]}" -fPIE -pie "$source_dir/c/target_pages.c" -o "$stage/lib/$abi/libfallenpages.so"
-    "$cc" "${flags[@]}" -fPIE -pie "$source_dir/c/root_file.c" -o "$stage/lib/$abi/libfallenrootfile.so"
-    "$cc" "${flags[@]}" -fPIC -shared "$source_dir/c/file_cache.c" -o "$stage/lib/$abi/libfallenfilecache.so"
-    "$cc" "${flags[@]}" -fPIC -shared "$source_dir/c/allocator.c" -ldl -o "$stage/lib/$abi/libfallenallocator.so"
+    if [[ $edition == lite ]]; then
+        "$cc" "${flags[@]}" -fPIE -pie "$source_dir/c/ashmem_tool.c" -o "$stage/lib/$abi/libfallenashmem.so"
+        "$cc" "${flags[@]}" -fPIE -pie "$source_dir/c/target_pages.c" -o "$stage/lib/$abi/libfallenpages.so"
+        "$cc" "${flags[@]}" -fPIE -pie "$source_dir/c/root_file.c" -o "$stage/lib/$abi/libfallenrootfile.so"
+        "$cc" "${flags[@]}" -fPIC -shared "$source_dir/c/file_cache.c" -o "$stage/lib/$abi/libfallenfilecache.so"
+    fi
+    "$cc" "${flags[@]}" -fPIC -shared "$shared_dir/c/allocator.c" -ldl -o "$stage/lib/$abi/libfallenallocator.so"
 done
 
-# These libraries implement the optional, user-authorized Shizuku connection.
+# Each edition declares its own runtime dependencies.
 # Verify even offline cache hits. Only atomically publish complete, verified downloads.
 deps="$build_dir/dependencies"
 mkdir -p "$deps"
@@ -130,10 +150,12 @@ while read -r digest url; do
     else
         jars+=("$artifact")
     fi
-done < "$project_dir/dependencies.lock"
+done < "$lockfile"
 classpath=$(IFS=:; printf '%s' "${jars[*]}")
-"$build_tools/aidl" "-p$sdk_dir/platforms/android-37.2/framework.aidl" \
-    "-I$source_dir/aidl" "-o$stage/generated" "$source_dir/aidl/dev/pagetrim/app/IAppShell.aidl"
+if [[ $edition == lite ]]; then
+    "$build_tools/aidl" "-p$sdk_dir/platforms/android-37.2/framework.aidl" \
+        "-I$source_dir/aidl" "-o$stage/generated" "$source_dir/aidl/dev/pagetrim/app/IAppShell.aidl"
+fi
 
 find "$source_dir/java" "$stage/generated" -type f -name '*.java' -print0 > "$stage/sources"
 [[ -s $stage/sources ]] || die 'no Java source files found'
@@ -141,6 +163,14 @@ sources=()
 while IFS= read -r -d '' source; do
     sources+=("$source")
 done < "$stage/sources"
+
+if [[ $edition == standard ]]; then
+    for name in BackgroundEligibility ByteSize History MemStats ProcessMemory StorageBreakdown StorageController StorageRanking StorageReview StorageReviewPolicy StorageSpace; do
+        sources+=("$shared_dir/java/dev/pagetrim/app/$name.java")
+    done
+    sources+=("$shared_dir/java/io/github/rootleaf/ui/UiMotion.java"
+              "$shared_dir/java/io/github/rootleaf/ui/SlidingSelection.java")
+fi
 
 debug_info=-g:none
 if [[ $mode == debug ]]; then
@@ -185,10 +215,10 @@ if [[ ! -f $password || ! -f $keystore ]]; then
 fi
 
 debuggable=false
-apk="$build_dir/Fallen-Leaves.apk"
+apk="$build_dir/$apk_base.apk"
 if [[ $mode == debug ]]; then
     debuggable=true
-    apk="$build_dir/Fallen-Leaves-debug.apk"
+    apk="$build_dir/$apk_base-debug.apk"
 fi
 "$build_tools/apksigner" sign --ks "$keystore" --ks-type PKCS12 --ks-key-alias pagetrim \
     --ks-pass "file:$password" --debuggable-apk-permitted "$debuggable" \

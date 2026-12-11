@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.pagetrim.app" android:versionCode="20" android:versionName="1.8.4">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.pagetrim.app" android:versionCode="21" android:versionName="2.0.0">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="37"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
@@ -24,14 +24,14 @@
         <activity android:name=".StorageReviewActivity" android:exported="false"/>
         <activity android:name=".AppReviewActivity" android:exported="false"/>
         <activity android:name=".ScopeActivity" android:exported="false"/>
-        <receiver android:name=".MemoryWidget" android:label="落叶 · 可用运存" android:exported="false">
+        <receiver android:name=".MemoryWidget" android:label="落叶 Lite · 可用运存" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
                 <action android:name="io.github.rootleaf.ui.action.APPEARANCE_CHANGED"/>
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/memory_widget"/>
         </receiver>
-        <receiver android:name=".RootMemoryWidget" android:label="落叶 · Root 文件页" android:exported="false">
+        <receiver android:name=".RootMemoryWidget" android:label="落叶 Lite · Root 文件页" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
                 <action android:name="io.github.rootleaf.ui.action.APPEARANCE_CHANGED"/>

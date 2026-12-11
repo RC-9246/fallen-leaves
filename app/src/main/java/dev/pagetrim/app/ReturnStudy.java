@@ -10,13 +10,16 @@ import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** One active comparison, plus a bounded history of timed returns for the selected app version. */
+/** One active comparison, recent completed returns and per-version timing comparisons. */
 final class ReturnStudy {
   private static final String[] PHASES = {"动作前", "动作后", "切回后"};
   private static final String[] FIELDS = {"rss", "pss", "swappss", "minor", "major"};
   private static final String[] LABELS = {"驻留 RSS", "分摊驻留 PSS", "分摊换出 SwapPss", "轻缺页", "重缺页"};
 
-  private static SharedPreferences prefs(Context c) {
+  static final String RETURNS = "recent_returns";
+  private static final int LIMIT = 40;
+
+  static SharedPreferences prefs(Context c) {
     return c.getSharedPreferences("return_study_v1", Context.MODE_PRIVATE);
   }
 
@@ -58,28 +61,89 @@ final class ReturnStudy {
     String raw = root ? AppMeasurements.run(AppMeasurements::rootRead, action, target.pkg, target.uid, target.version)
         : AppShell.measure(c, target, action);
     AppReview.checkMeasurement(c, target, AppMeasurements.RETURN);
-    JSONObject sample = new JSONObject(raw);
-    study.getJSONArray("samples").put(sample);
+    return saveSample(c, target.label, identity, study, new JSONObject(raw));
+  }
+
+  private static String saveSample(Context c, String label, JSONObject identity, JSONObject study,
+      JSONObject sample) throws Exception {
+    JSONArray samples = study.getJSONArray("samples");
+    int phase = samples.length();
+    samples.put(sample);
+    SharedPreferences prefs = prefs(c);
     String timings = prefs.getString("timings", "[]");
-    if (timed) {
-      JSONArray old = new JSONArray(timings), next = new JSONArray();
-      for (int i = Math.max(0, old.length() - 39); i < old.length(); i++) next.put(old.get(i));
-      JSONObject measurement = new JSONObject(identity.toString()).put("reclaim", study.getBoolean("reclaim"))
-          .put("root", root).put("type", sample.optString("type")).put("ms", sample.optLong("ms", -1));
-      next.put(measurement);
-      timings = next.toString();
+    SharedPreferences.Editor save = prefs.edit().putString("active", study.toString());
+    JSONObject measurement = null;
+    if (phase == 2) {
+      measurement = describeReturn(identity, samples).put("label", label).put("time", System.currentTimeMillis())
+          .put("reclaim", study.getBoolean("reclaim")).put("root", study.getBoolean("root"));
+      // The previous format retained timed returns only. Keep them when the first new return arrives.
+      save.putString(RETURNS, append(prefs.getString(RETURNS, timings), measurement));
+      if (measurement.getBoolean("timed")) {
+        timings = append(timings, measurement);
+        save.putString("timings", timings);
+      }
     }
-    if (!prefs.edit().putString("active", study.toString()).putString("timings", timings).commit())
+    if (!save.commit())
       throw new IOException("本机保存测量记录失败。");
     String result = report(study) + comparisons(timings, study);
-    History.add(c, "指定应用切回对照 · " + PHASES[phase], result);
+    History.add(c, measurement == null ? "指定应用切回对照 · " + PHASES[phase]
+        : label + " · " + summaryLine(measurement), result);
     return result;
+  }
+
+  static String recent(SharedPreferences prefs) {
+    return prefs.getString(RETURNS, prefs.getString("timings", "[]"));
+  }
+
+  private static String append(String stored, JSONObject entry) throws Exception {
+    JSONArray old = new JSONArray(stored), next = new JSONArray();
+    for (int i = Math.max(0, old.length() - LIMIT + 1); i < old.length(); i++) next.put(old.get(i));
+    return next.put(entry).toString();
+  }
+
+  static String processState(JSONObject before, JSONObject after) {
+    if (after.has("sampleError")) return "unknown";
+    if (!after.has("pid")) return "absent";
+    if (before.has("sampleError") || !before.has("pid")) return "unknown";
+    if (!before.optString("pid").equals(after.optString("pid"))) return "changed";
+    long start = before.optLong("start", -1), end = after.optLong("start", -1);
+    if (start < 0 || end < 0) return "unknown";
+    return start == end ? "same" : "changed";
+  }
+
+  private static JSONObject describeReturn(JSONObject row, JSONArray samples) throws org.json.JSONException {
+    JSONObject after = samples.getJSONObject(2);
+    return row.put("timed", after.has("timing")).put("type", after.optString("type"))
+        .put("ms", after.optLong("ms", -1)).put("process", processState(samples.getJSONObject(0), after));
+  }
+
+  static String summaryLine(JSONObject entry) {
+    String launch;
+    if (entry.optBoolean("timed", true)) {
+      switch (entry.optString("type")) {
+        case "HOT": launch = "热切回"; break;
+        case "WARM": launch = "温启动"; break;
+        case "COLD": launch = "冷启动"; break;
+        default: launch = "切回类型未知"; break;
+      }
+      long ms = entry.optLong("ms", -1);
+      launch += ms > 0 ? " " + ms + " 毫秒" : " · 耗时未取得";
+    } else {
+      launch = "手动切回采样";
+    }
+    switch (entry.optString("process")) {
+      case "same": return launch + " · 原进程仍在";
+      case "changed": return launch + " · 主进程已更换";
+      case "absent": return launch + " · 未观察到主进程";
+      default: return launch + " · 进程连续性未确认";
+    }
   }
 
   static String report(JSONObject study) throws Exception {
     StringBuilder out = new StringBuilder(study.getString("pkg")).append(" · v").append(study.getLong("version"))
         .append(study.getBoolean("reclaim") ? " · 回收组" : " · 对照组");
     JSONArray samples = study.getJSONArray("samples");
+    if (samples.length() == 3) out.append("\n").append(summaryLine(describeReturn(new JSONObject(), samples)));
     for (int i = 0; i < samples.length(); i++) {
       JSONObject now = samples.getJSONObject(i), prev = samples.optJSONObject(i - 1);
       out.append("\n\n").append(PHASES[i]);

@@ -1,0 +1,9 @@
+<resources>
+    <color name="page">#101914</color><color name="surface">#1A2720</color>
+    <color name="ink">#EFF5EC</color><color name="quiet">#ACBDAD</color>
+    <color name="accent">#ABDDB7</color><color name="tint">#2A4132</color>
+    <color name="line">#344239</color>
+    <style name="EverydayBase" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

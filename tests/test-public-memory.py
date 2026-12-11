@@ -23,8 +23,11 @@ class WatchService {
 }
 """)
     subprocess.run(["javac", "-encoding", "UTF-8", "-cp", android, "-d", work, formatter,
-                    service, src/"MonitorExitMarker.java",
+                    service, src/"ByteSize.java", src/"MonitorExitMarker.java",
                     src/"MemStats.java", src/"MemoryTrace.java", src/"PublicMemorySample.java", src/"MemoryInspection.java",
-                    tests/"PublicMemoryTest.java"], check=True)
+                    tests.parent/"everyday/src/main/java/dev/pagetrim/app/BackgroundSnapshot.java",
+                    tests/"BackgroundSnapshotTest.java", tests/"PublicMemoryTest.java"], check=True)
     subprocess.run(["java", "-cp", os.pathsep.join(map(str, [work, android])),
                     "dev.pagetrim.app.PublicMemoryTest"], check=True)
+    subprocess.run(["java", "-cp", os.pathsep.join(map(str, [work, android])),
+                    "dev.pagetrim.app.BackgroundSnapshotTest"], check=True)

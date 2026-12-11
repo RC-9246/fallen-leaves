@@ -1,0 +1,29 @@
+{
+  "id": "return-digest",
+  "name": "切回摘要 · iOS 15",
+  "radius": 19,
+  "titleSize": 28,
+  "font": "sans-serif-medium",
+  "day": {
+    "page": "#F2F2F7",
+    "surface": "#FFFFFF",
+    "ink": "#242432",
+    "muted": "#55566B",
+    "rule": "#DCDDE7",
+    "leafAccent": "#53538C",
+    "rootAccent": "#53538C",
+    "leafSoft": "#E9E9F6",
+    "rootSoft": "#E9E9F6"
+  },
+  "night": {
+    "page": "#16161D",
+    "surface": "#24242F",
+    "ink": "#F3F2FA",
+    "muted": "#C4C2D4",
+    "rule": "#424252",
+    "leafAccent": "#C7C4FF",
+    "rootAccent": "#C7C4FF",
+    "leafSoft": "#393848",
+    "rootSoft": "#393848"
+  }
+}

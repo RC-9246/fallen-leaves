@@ -1,6 +1,7 @@
 package io.github.rootleaf.ui;
 
 import android.app.Activity;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -20,7 +21,7 @@ import java.util.ArrayDeque;
 import java.util.Date;
 import java.util.Locale;
 
-/** Six presentations of live application readings. The owner supplies data and existing actions. */
+/** Themed home panels. The owner supplies readings, return summaries and actions. */
 public final class ThemeHome extends LinearLayout {
     private static final int MATCH = LayoutParams.MATCH_PARENT, WRAP = LayoutParams.WRAP_CONTENT;
     private static final long WINDOW = 120_000L;
@@ -64,10 +65,16 @@ public final class ThemeHome extends LinearLayout {
     private final DateFormat clock = DateFormat.getTimeInstance(DateFormat.MEDIUM);
     private TextView mainValue, otherValue, status, detail, journal, cursorValue;
     private Button primaryMetric, secondaryMetric;
+    private SlidingSelection metrics;
     private Plot plot;
 
     public ThemeHome(Activity activity, ThemePack pack, Readings readings, boolean battery,
                      String actionName, Runnable action, String moreName, Runnable more) {
+        this(activity, pack, readings, battery, actionName, action, moreName, more, null);
+    }
+
+    public ThemeHome(Activity activity, ThemePack pack, Readings readings, boolean battery,
+                     String actionName, Runnable action, String moreName, Runnable more, View returns) {
         super(activity);
         this.activity = activity; this.pack = pack; this.readings = readings; this.battery = battery;
         first = battery ? "当前电量" : "可用运存";
@@ -85,6 +92,11 @@ public final class ThemeHome extends LinearLayout {
 
         LinearLayout panel = panel(pack.design == ThemePack.Design.NATIVE ? pack.soft : pack.surface);
         switch (pack.design) {
+            case RETURN_DIGEST:
+                panel.setPadding(dp(16), dp(12), dp(16), dp(8));
+                addLabel(panel, "最近测量", 14, pack.accent, true);
+                if (returns != null) panel.addView(returns, new LayoutParams(MATCH, WRAP));
+                break;
             case JOURNAL:
                 mainValue = field(panel, first, 23);
                 addLabel(panel, battery ? "最近充电记录" : "最近运存记录", 16, pack.accent, true);
@@ -110,11 +122,12 @@ public final class ThemeHome extends LinearLayout {
                 addLabel(panel, battery ? "电量与养护" : "监控与记录", 15, pack.accent, true);
                 break;
             case STOCKS:
-                LinearLayout metrics = new LinearLayout(activity);
+                metrics = new SlidingSelection(activity, pack.soft, pack.radius,
+                        ColorStateList.valueOf((pack.accent & 0x00ffffff) | 0x28000000));
                 primaryMetric = button(first, () -> setMetric(false));
                 secondaryMetric = button(second, () -> setMetric(true));
-                metrics.addView(primaryMetric, new LayoutParams(0, WRAP, 1));
-                metrics.addView(secondaryMetric, new LayoutParams(0, WRAP, 1));
+                metrics.addOption(primaryMetric);
+                metrics.addOption(secondaryMetric);
                 panel.addView(metrics);
                 cursorValue = addLabel(panel, "", 21, pack.ink, true);
                 addPlot(panel, true);
@@ -156,6 +169,7 @@ public final class ThemeHome extends LinearLayout {
     }
     private String title() {
         switch (pack.design) {
+            case RETURN_DIGEST: return "切回摘要";
             case JOURNAL: return battery ? "充电手记" : "运存手记";
             case INSTRUMENT: return battery ? "电池仪表" : "运存仪表";
             case HEALTH: return "摘要";
@@ -233,7 +247,7 @@ public final class ThemeHome extends LinearLayout {
     private void setMetric(boolean alternate) {
         boolean changed = readings.alternate != alternate;
         readings.alternate = alternate;
-        primaryMetric.setSelected(!alternate); secondaryMetric.setSelected(alternate);
+        metrics.select(alternate ? 1 : 0);
         primaryMetric.setTypeface(alternate ? Typeface.DEFAULT : Typeface.DEFAULT_BOLD);
         secondaryMetric.setTypeface(alternate ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         primaryMetric.setTextColor(alternate ? pack.muted : pack.accent);

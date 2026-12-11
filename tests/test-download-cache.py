@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Opt-in real-device test for the actual root helper shipped in an APK.
 
-python3 tests/test-download-cache.py --serial SERIAL --apk build/Fallen-Leaves.apk
+python3 tests/test-download-cache.py --serial SERIAL --apk build/Fallen-Leaves-Lite.apk
 
 Requires an already authorized root shell and an existing Download directory on
 ext4 or F2FS. All listings and eviction requests use disposable test files only.

@@ -119,7 +119,7 @@ public class MemoryWidget extends AppWidgetProvider {
           Class<?> type = which == 0 ? MemoryWidget.class : RootMemoryWidget.class;
           if (Build.VERSION.SDK_INT >= 26 && m != null && m.isRequestPinAppWidgetSupported()
               && m.requestPinAppWidget(new ComponentName(a, type), null, null)) return;
-          new AlertDialog.Builder(a).setMessage("长按桌面空白处，打开小组件列表，在 Fallen Leaves 下选择所需小组件。")
+          new AlertDialog.Builder(a).setMessage("长按桌面空白处，打开小组件列表，在「" + a.getString(R.string.app_name) + "」下选择所需小组件。")
               .setPositiveButton("知道了", null).show();
         }).show();
   }

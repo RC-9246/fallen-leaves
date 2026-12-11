@@ -1,21 +1,13 @@
 package dev.pagetrim.app;
 
 import android.app.ActivityManager;
-import android.app.admin.DevicePolicyManager;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
-import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.os.Build;
-import android.provider.Settings;
-import android.view.accessibility.AccessibilityManager;
-import android.accessibilityservice.AccessibilityServiceInfo;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -85,34 +77,6 @@ final class AppReview {
     }
   }
 
-  // Critical user-selected components can belong to otherwise ordinary third-party apps.
-  private static Set<String> protectedApps(Context c) {
-    Set<String> packages = new HashSet<>();
-    ResolveInfo home = c.getPackageManager().resolveActivity(
-        new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY);
-    if (home != null && home.activityInfo != null) packages.add(home.activityInfo.packageName);
-    String ime = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
-    ComponentName input = ime == null ? null : ComponentName.unflattenFromString(ime);
-    if (input != null) packages.add(input.getPackageName());
-    DevicePolicyManager policy = c.getSystemService(DevicePolicyManager.class);
-    List<ComponentName> admins = policy == null ? null : policy.getActiveAdmins();
-    if (admins != null) for (ComponentName admin : admins) packages.add(admin.getPackageName());
-    AccessibilityManager access = c.getSystemService(AccessibilityManager.class);
-    if (access != null) {
-      for (AccessibilityServiceInfo service : access.getEnabledAccessibilityServiceList(
-          AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
-        ResolveInfo r = service.getResolveInfo();
-        if (r != null && r.serviceInfo != null) packages.add(r.serviceInfo.packageName);
-      }
-    }
-    return packages;
-  }
-
-  private static boolean singleOwner(Context c, PackageInfo p) {
-    String[] owners = c.getPackageManager().getPackagesForUid(p.applicationInfo.uid);
-    return owners != null && owners.length == 1 && p.packageName.equals(owners[0]);
-  }
-
   private static void requireEnd(Context c) {
     if (Build.VERSION.SDK_INT >= 34) throw new IllegalStateException("Android 14 起仅允许应用结束自己的后台进程。");
     if (!enabled(c, END)) throw new IllegalStateException("结束所选应用后台进程已关闭。");
@@ -124,13 +88,13 @@ final class AppReview {
   }
 
   static List<Target> eligibleTargets(Context c) {
-    Set<String> protectedPackages = protectedApps(c);
+    Set<String> protectedPackages = BackgroundEligibility.protectedApps(c);
     List<Target> rows = new ArrayList<>();
     for (StorageController.Entry e : StorageController.list(c)) {
       if (protectedPackages.contains(e.pkg) || "moe.shizuku.privileged.api".equals(e.pkg)) continue;
       try {
         PackageInfo p = c.getPackageManager().getPackageInfo(e.pkg, 0);
-        if (singleOwner(c, p)) rows.add(new Target(p, e.label));
+        if (BackgroundEligibility.singleOwner(c, p)) rows.add(new Target(p, e.label));
       } catch (PackageManager.NameNotFoundException ignored) {
         // Uninstalled since enumeration.
       }
@@ -140,7 +104,7 @@ final class AppReview {
 
   static PackageInfo checkTarget(Context c, Target target) {
     PackageInfo current = StorageController.checkedPackage(c, target.pkg);
-    if (!target.same(current) || !singleOwner(c, current) || protectedApps(c).contains(target.pkg)
+    if (!target.same(current) || !BackgroundEligibility.singleOwner(c, current) || BackgroundEligibility.protectedApps(c).contains(target.pkg)
         || "moe.shizuku.privileged.api".equals(target.pkg)) {
       throw new IllegalStateException("目标身份或保护状态已改变，请重新选择。");
     }
@@ -149,7 +113,7 @@ final class AppReview {
 
   static Target self(Context c) {
     try {
-      return new Target(c.getPackageManager().getPackageInfo(c.getPackageName(), 0), "落叶");
+      return new Target(c.getPackageManager().getPackageInfo(c.getPackageName(), 0), c.getString(R.string.app_name));
     } catch (PackageManager.NameNotFoundException missing) {
       throw new IllegalStateException("未找到落叶的包信息。", missing);
     }

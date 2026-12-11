@@ -183,7 +183,7 @@ public final class WatchEditor {
             activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", activity.getPackageName(), null)));
           } catch (ActivityNotFoundException | SecurityException missing) {
-            showError("请在系统设置的电池优化列表中查找落叶。");
+            showError("请在系统设置的电池优化列表中查找「落叶 Lite」。");
           }
         }
       });

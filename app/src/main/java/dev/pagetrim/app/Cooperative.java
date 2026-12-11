@@ -132,19 +132,11 @@ final class Cooperative {
       case SQLITE_CACHE:
         return "落叶进程内 SQLite 返回已释放 " + SQLiteDatabase.releaseMemory() + " 字节。系统物理内存的变化还受其它分配影响。";
       case NATIVE_ALLOCATOR:
-        if (Build.VERSION.SDK_INT < 28) throw new IOException("本机 Android 版本未提供 M_PURGE 接口。");
-        try {
-          System.loadLibrary("fallenallocator");
-          int accepted = purgeAllocator();
-          if (accepted <= 0) throw new IOException("分配器未接受归还空闲页请求。");
-        } catch (UnsatisfiedLinkError error) {
-          throw new IOException("原生分配器接口无法加载。", error);
-        }
+        ProcessMemory.purge();
         return "落叶已请求本进程原生分配器归还可释放页。分配器没有返回独立的释放字节数。";
       default:
         throw new IOException("此操作需要拥有相应资源的应用执行。");
     }
   }
 
-  private static native int purgeAllocator();
 }
