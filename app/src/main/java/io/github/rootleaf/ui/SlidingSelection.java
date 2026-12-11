@@ -33,14 +33,7 @@ public final class SlidingSelection extends LinearLayout {
         paint.setColor(fill);
         slide.setDuration(220);
         slide.setInterpolator(EASE);
-        slide.addUpdateListener(animation -> {
-            float t = animation.getAnimatedFraction();
-            current.set(start.left + (target.left - start.left) * t,
-                    start.top + (target.top - start.top) * t,
-                    start.right + (target.right - start.right) * t,
-                    start.bottom + (target.bottom - start.bottom) * t);
-            invalidate();
-        });
+        slide.addUpdateListener(animation -> setSelectionProgress(animation.getAnimatedFraction()));
     }
 
     public void addOption(View option) {
@@ -53,7 +46,15 @@ public final class SlidingSelection extends LinearLayout {
     }
 
     public void select(int index) {
-        if (selected == index) return;
+        if (beginSelection(index)) {
+            slide.setCurrentPlayTime(0);
+            slide.start();
+        }
+    }
+
+    /** Capture the current indicator when a page transition will supply its own progress. */
+    public boolean beginSelection(int index) {
+        if (selected == index) return false;
         View next = getChildAt(index);
         if (next == null) throw new IndexOutOfBoundsException("No option at " + index);
         View previous = getChildAt(selected);
@@ -66,11 +67,18 @@ public final class SlidingSelection extends LinearLayout {
         target.set(next.getLeft(), next.getTop(), next.getRight(), next.getBottom());
         if (current.isEmpty() || target.isEmpty() || !UiMotion.enabled(this)) {
             settle();
-        } else {
-            start.set(current);
-            slide.setCurrentPlayTime(0);
-            slide.start();
+            return false;
         }
+        start.set(current);
+        return true;
+    }
+
+    public void setSelectionProgress(float t) {
+        current.set(start.left + (target.left - start.left) * t,
+                start.top + (target.top - start.top) * t,
+                start.right + (target.right - start.right) * t,
+                start.bottom + (target.bottom - start.bottom) * t);
+        invalidate();
     }
 
     @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
@@ -87,6 +95,7 @@ public final class SlidingSelection extends LinearLayout {
     }
 
     private void settle() {
+        start.set(target);
         current.set(target);
         invalidate();
     }

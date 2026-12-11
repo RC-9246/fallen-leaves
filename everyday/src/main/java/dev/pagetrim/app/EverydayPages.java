@@ -29,7 +29,7 @@ final class EverydayPages extends LinearLayout {
   private final Runnable changed;
   private ValueAnimator motion;
   private int selected;
-  private float progress;
+  private final float[] origins, offsets;
 
   EverydayPages(
       EverydayStyle ui,
@@ -41,6 +41,8 @@ final class EverydayPages extends LinearLayout {
     super(ui.context);
     this.ui = ui;
     screens = new ViewGroup[] {memory, storage, organizer};
+    origins = new float[screens.length];
+    offsets = new float[screens.length];
     this.changed = changed;
     selected = initialPage >= MEMORY && initialPage <= ORGANIZER ? initialPage : MEMORY;
     setOrientation(VERTICAL);
@@ -110,20 +112,33 @@ final class EverydayPages extends LinearLayout {
 
   void show(int next) {
     if (selected == next) return;
-    selected = next;
+    int direction = Integer.signum(next - selected);
     cancelMotion();
+    selected = next;
     selectControls();
-    if (UiMotion.enabled(this)) {
-      position(progress);
+    if (!UiMotion.enabled(this) || getWidth() == 0) {
+      settle();
+    } else {
+      // Keep the pieces already on screen in place. Insert a new destination just
+      // beyond the visible strip, even if a tap reverses an unfinished transition.
+      float edge = 0;
+      boolean destinationOnScreen = false;
       for (int i = 0; i < screens.length; i++) {
-        boolean inPath =
-            i >= Math.floor(Math.min(progress, next)) && i <= Math.ceil(Math.max(progress, next));
-        screens[i].setVisibility(inPath ? VISIBLE : INVISIBLE);
+        boolean visible = screens[i].getVisibility() == VISIBLE && Math.abs(offsets[i]) < 1f;
+        screens[i].setVisibility(visible ? VISIBLE : INVISIBLE);
+        if (visible) {
+          edge = Math.max(edge, direction * offsets[i]);
+          if (i == next) destinationOnScreen = true;
+        }
       }
+      if (!destinationOnScreen) offsets[next] = direction * (edge + 1f);
+      System.arraycopy(offsets, 0, origins, 0, offsets.length);
+      screens[next].setVisibility(VISIBLE);
+      float travel = origins[next];
+      position(0f);
       touchGuard.setVisibility(VISIBLE);
-      float end = next;
-      motion = ValueAnimator.ofFloat(progress, end);
-      motion.setDuration(Math.max(1, Math.round(220 * Math.min(1.25f, Math.abs(end - progress)))));
+      motion = ValueAnimator.ofFloat(0f, 1f);
+      motion.setDuration(Math.max(1, Math.round(220 * Math.min(1.25f, Math.abs(travel)))));
       motion.setInterpolator(EASE);
       motion.addUpdateListener(a -> position((float) a.getAnimatedValue()));
       motion.addListener(
@@ -135,12 +150,12 @@ final class EverydayPages extends LinearLayout {
             }
           });
       motion.start();
-    } else settle();
+    }
     changed.run();
   }
 
   private void selectControls() {
-    tabs.select(selected);
+    tabs.beginSelection(selected);
     for (int i = 0; i < screens.length; i++) {
       boolean active = selected == i;
       screens[i].setImportantForAccessibility(
@@ -152,16 +167,24 @@ final class EverydayPages extends LinearLayout {
     }
   }
 
-  private void position(float value) {
-    progress = value;
-    int offset = getLayoutDirection() == LAYOUT_DIRECTION_RTL ? -getWidth() : getWidth();
-    for (int i = 0; i < screens.length; i++) screens[i].setTranslationX(offset * (i - value));
+  private void position(float fraction) {
+    float travel = origins[selected] * fraction;
+    tabs.setSelectionProgress(fraction);
+    int width = getLayoutDirection() == LAYOUT_DIRECTION_RTL ? -getWidth() : getWidth();
+    for (int i = 0; i < screens.length; i++) {
+      if (screens[i].getVisibility() != VISIBLE) continue;
+      offsets[i] = origins[i] - travel;
+      screens[i].setTranslationX(width * offsets[i]);
+    }
   }
 
   private void settle() {
-    position(selected);
-    for (int i = 0; i < screens.length; i++)
+    tabs.setSelectionProgress(1f);
+    for (int i = 0; i < screens.length; i++) {
       screens[i].setVisibility(i == selected ? VISIBLE : INVISIBLE);
+      screens[i].setTranslationX(0f);
+      offsets[i] = 0f;
+    }
     touchGuard.setVisibility(GONE);
   }
 
