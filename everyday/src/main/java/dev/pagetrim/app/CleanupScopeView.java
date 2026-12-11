@@ -423,5 +423,6 @@ final class CleanupScopeView extends FrameLayout {
         EverydayMemory.prefs(ui.context).edit().putInt(CleanupPlan.KEY, choices.value());
     if (supported && appEdited) editor.putStringSet("chosen_apps", new HashSet<>(draft));
     editor.apply();
+    HomeWidget.refreshInstalled(ui.context, false);
   }
 }

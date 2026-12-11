@@ -524,6 +524,7 @@ public final class EverydayStorageActivity extends Activity {
           try {
             if (toRemove != null) {
               note = StorageReview.delete(app, tree, toRemove, signal);
+              HomeWidget.refreshInstalled(app, true);
               History.add(app, "文件清理", note);
             }
             if (!signal.isCanceled())

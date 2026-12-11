@@ -1,3 +1,18 @@
 <resources>
     <string name="app_name" translatable="false">落叶</string>
+    <string name="widget_memory_name">运行内存</string>
+    <string name="widget_storage_name">存储空间</string>
+    <string name="widget_memory_label">可用运存</string>
+    <string name="widget_storage_label">可用存储</string>
+    <string name="widget_clean">智能清理</string>
+    <string name="widget_choose">选择清理项目</string>
+    <string name="widget_analyze">存储分析</string>
+    <string name="widget_memory_description">查看可用运存，按已选范围智能清理。</string>
+    <string name="widget_storage_description">查看剩余空间，打开文件夹分析。</string>
+    <string name="widget_refresh">刷新读数</string>
+    <string name="widget_updated">%1$s 更新</string>
+    <string name="widget_capacity">共 %1$s · %2$s 更新</string>
+    <string name="widget_unavailable">点刷新重试</string>
+    <string name="widget_add">添加桌面小组件</string>
+    <string name="widget_manual">长按桌面空白处，打开小组件列表，在「落叶」下选择「%1$s」。</string>
 </resources>

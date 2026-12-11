@@ -102,6 +102,7 @@ final class EverydaySession {
                   if (history.size() > EverydayMemory.HISTORY_LIMIT)
                     history.remove(history.size() - 1);
                   completed++;
+                  HomeWidget.refreshInstalled(app, false);
                 }
                 update();
                 refresh();

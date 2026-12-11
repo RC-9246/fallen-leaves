@@ -38,7 +38,8 @@ public final class EverydayActivity extends Activity implements EverydaySession.
   private Runnable unregisterBack;
   private CleanButton clean;
   private long seenCompletion;
-  private boolean started, storageAfterSheet;
+  private boolean started;
+  private HomeWidget.Destination afterSheet;
   private final Runnable showWorking =
       () -> {
         if (started && session.busy) clean.busy(true);
@@ -126,15 +127,19 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     scopeRow = list.getChildAt(0);
     lastRow = list.getChildAt(2);
     overview = last;
+    ui.divider(list);
+    ui.row(list, R.drawable.mark_widget, getString(R.string.widget_add), "在桌面查看运存、智能清理",
+        () -> HomeWidget.pin(this, false));
     page.addView(list, ui.block(10));
     notice = ui.text("", 14, ui.quiet, false);
     notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     page.addView(notice, ui.block(10));
     storage = new StorageHome(ui);
-    boolean storageTab =
-        saved != null
-            ? saved.getBoolean("storageTab")
-            : getIntent().getBooleanExtra(OPEN_STORAGE, false);
+    HomeWidget.Destination shortcut = saved == null
+        ? HomeWidget.destination(this, getIntent())
+        : HomeWidget.Destination.named(saved.getString("pendingWidget"));
+    boolean storageTab = shortcut == null ? getIntent().getBooleanExtra(OPEN_STORAGE, false) : shortcut.storage();
+    if (saved != null) storageTab = saved.getBoolean("storageTab");
     pages = new EverydayPages(ui, scroll, storage, storageTab, this::pageChanged);
     root.addView(pages, new FrameLayout.LayoutParams(-1, -1));
     setContentView(root);
@@ -146,6 +151,8 @@ public final class EverydayActivity extends Activity implements EverydaySession.
           welcome,
           new FrameLayout.LayoutParams(
               width > 600 ? ui.dp(600) : -1, -1, Gravity.CENTER_HORIZONTAL));
+    } else if (shortcut != null) {
+      navigate(shortcut);
     } else if (!storageTab && saved != null && saved.containsKey("sheet")) {
       Bundle restored = saved.getBundle("sheet");
       if (restored != null) root.post(() -> showPanel(restored.getString("page"), restored));
@@ -157,6 +164,7 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     if (welcome == null || leavingWelcome) return;
     leavingWelcome = true;
     EverydayMemory.prefs(this).edit().putInt(CleanupPlan.KEY, plan).apply();
+    HomeWidget.refreshInstalled(this, false);
     changed();
     pages.setVisibility(View.VISIBLE);
     pages.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -217,18 +225,17 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     body.addView(track, p);
     state = ui.text("正在查看手机状态", 14, WHITE, false);
     body.addView(state, ui.block(10));
-    clean =
-        new CleanButton(
-            ui,
-            () -> {
-              int plan = CleanupPlan.read(this);
-              java.util.Set<String> chosen = EverydayMemory.selection(this);
-              if ((plan & CleanupPlan.MEMORY) == 0 && chosen.isEmpty()) openSheet("scope");
-              else session.clean((plan & CleanupPlan.MEMORY) != 0, chosen);
-            });
+    clean = new CleanButton(ui, this::smartClean);
     body.addView(clean, ui.block(18));
     hero.addView(body, new FrameLayout.LayoutParams(-1, -2));
     return hero;
+  }
+
+  private void smartClean() {
+    boolean own = (CleanupPlan.read(this) & CleanupPlan.MEMORY) != 0;
+    java.util.Set<String> chosen = EverydayMemory.selection(this);
+    if (own || !chosen.isEmpty()) session.clean(own, chosen);
+    else openSheet("scope");
   }
 
   void openSheet(String screen) {
@@ -253,9 +260,10 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     sheet = null;
     pages.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     pages.setDescendantFocusability(ScrollView.FOCUS_AFTER_DESCENDANTS);
-    if (storageAfterSheet) {
-      storageAfterSheet = false;
-      pages.showStorage(true);
+    if (afterSheet != null) {
+      HomeWidget.Destination next = afterSheet;
+      afterSheet = null;
+      navigate(next);
     } else if (!anchor.isInTouchMode()) anchor.requestFocus();
     syncBack();
     changed();
@@ -284,12 +292,22 @@ public final class EverydayActivity extends Activity implements EverydaySession.
   protected void onNewIntent(Intent intent) {
     super.onNewIntent(intent);
     setIntent(intent);
-    if (intent.getBooleanExtra(OPEN_STORAGE, false)) {
-      if (sheet != null) {
-        storageAfterSheet = true;
-        sheet.close(false);
-      } else pages.showStorage(true);
+    HomeWidget.Destination target = HomeWidget.destination(this, intent);
+    if (target != null) navigate(target);
+    else if (intent.getBooleanExtra(OPEN_STORAGE, false)) navigate(HomeWidget.Destination.STORAGE);
+  }
+
+  private void navigate(HomeWidget.Destination target) {
+    if (sheet != null) {
+      afterSheet = target;
+      sheet.close(false);
+      return;
     }
+    pages.showStorage(target.storage());
+    if (welcome != null) return;
+    if (target == HomeWidget.Destination.CLEAN) smartClean();
+    if (target == HomeWidget.Destination.ANALYSIS)
+      EverydayStorageActivity.open(this, EverydayStorageActivity.Page.ANALYSIS);
   }
 
   @Override
@@ -303,7 +321,8 @@ public final class EverydayActivity extends Activity implements EverydaySession.
   @Override
   protected void onSaveInstanceState(Bundle out) {
     super.onSaveInstanceState(out);
-    out.putBoolean("storageTab", pages.isStorage() || storageAfterSheet);
+    out.putBoolean("storageTab", afterSheet == null ? pages.isStorage() : afterSheet.storage());
+    if (afterSheet != null) out.putString("pendingWidget", afterSheet.name());
     if (welcome != null && !leavingWelcome) out.putBundle("welcome", welcome.draft());
     if (sheet != null && !sheet.closing()) out.putBundle("sheet", sheet.save());
   }

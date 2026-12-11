@@ -132,6 +132,9 @@ final class StorageHome extends ScrollView
         "空间管理",
         "查看存储设备和系统清理工具",
         () -> open(EverydayStorageActivity.Page.SPACE));
+    ui.divider(group);
+    ui.row(group, R.drawable.mark_widget, ui.context.getString(R.string.widget_add),
+        "在桌面查看剩余空间、打开存储分析", () -> HomeWidget.pin(ui.context, true));
     page.addView(group, ui.block(10));
     history = ui.column();
     history.setVisibility(GONE);

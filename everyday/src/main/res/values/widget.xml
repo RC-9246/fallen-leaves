@@ -1,0 +1,12 @@
+<resources>
+    <attr name="widgetHeading" format="string"/>
+    <attr name="widgetAction" format="string"/>
+    <style name="MemoryWidget">
+        <item name="widgetHeading">@string/widget_memory_label</item>
+        <item name="widgetAction">@string/widget_clean</item>
+    </style>
+    <style name="StorageWidget">
+        <item name="widgetHeading">@string/widget_storage_label</item>
+        <item name="widgetAction">@string/widget_analyze</item>
+    </style>
+</resources>

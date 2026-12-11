@@ -2,13 +2,13 @@
 
 Fallen Leaves is an offline Android cleaner. Open the app to see available RAM and tap **智能清理** (Smart cleanup) to run your selected actions. The **存储清理** (Storage) tab shows where your files take up space. The app runs on Android 7.0 or later without root or Shizuku. Its interface is in Simplified Chinese.
 
-**[Download Fallen Leaves 2.0.0](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.0/Fallen-Leaves-2.0.0.apk)** · [Download Fallen Leaves Lite 2.0.0](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.0/Fallen-Leaves-Lite-2.0.0.apk) · [Release notes and source](https://github.com/RC-9246/fallen-leaves/releases/tag/v2.0.0) · [SHA-256 checksums](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.0/SHA256SUMS) · [简体中文](README.zh-CN.md)
+**[Download Fallen Leaves 2.0.1](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.1/Fallen-Leaves-2.0.1.apk)** · [Download Fallen Leaves Lite 2.0.0](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.0/Fallen-Leaves-Lite-2.0.0.apk) · [Release notes and source](https://github.com/RC-9246/fallen-leaves/releases/tag/v2.0.1) · [SHA-256 checksums](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.1/SHA256SUMS) · [简体中文](README.zh-CN.md)
 
 ## Which APK should I install?
 
 | App | Choose it for | Updating an existing installation |
 | --- | --- | --- |
-| **落叶 · Fallen Leaves** | One-tap RAM cleanup and folder analysis. Start here for everyday use. | Install over the 1.4.0 app with Smart cleanup on its home screen. Its application ID is `dev.pagetrim.everyday`. |
+| **落叶 · Fallen Leaves** | One-tap RAM cleanup and folder analysis. Start here for everyday use. | Install over Fallen Leaves 2.0.0 or the 1.4.0 app with Smart cleanup on its home screen. Its application ID is `dev.pagetrim.everyday`. |
 | **落叶 Lite · Fallen Leaves Lite** | Detailed RAM diagnostics, app-return measurements and optional Shizuku or root tools. | Install over the previous GitHub APK, including 1.8.4. Its application ID is `dev.pagetrim.app`. |
 
 Both editions can be installed side by side. Updating the matching edition preserves its settings and history. [Lite user guide](docs/LITE.md)
@@ -18,6 +18,15 @@ Both editions can be installed side by side. Updating the matching edition prese
 1. **Choose a cleanup plan.** Accept the recommended settings on first launch or choose individual actions. The recommended plan reclaims the app’s own unused memory and preselects old temporary files during file review.
 2. **Review memory cleanup.** The home screen’s cleanup scope lists eligible apps that Android currently reports in the background. Advanced options keep the full selection list and file preferences. On Android 14 and newer, Android manages other apps’ processes. Both editions use the same available-memory reading in GiB.
 3. **Explore storage.** Select a folder in Storage analysis to see sizes by file type, counts and the three largest files. The analysis needs read access and can be refreshed. To clean files, choose a folder, review the selections and confirm deletion. Storage also offers large-file review, app cache settings and the system space manager.
+
+## Home screen widgets
+
+On the Memory or Storage tab, tap **添加桌面小组件** to add that tab’s widget. You can also long-press the home screen and look under **落叶** in the widget picker.
+
+- **运行内存 (Memory)** shows available RAM. Tap the reading to open Memory, or tap Smart cleanup to run the same plan as the home screen. On first use, open the app and choose your plan.
+- **存储空间 (Storage)** shows available internal storage. Tap the reading to open Storage, or tap Storage analysis to inspect a folder you choose.
+
+Each widget shows when its reading was taken. Tap the refresh icon to update it. A wider widget also shows total capacity.
 
 ## Build from source
 

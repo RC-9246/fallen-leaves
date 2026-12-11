@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.pagetrim.everyday" android:versionCode="21" android:versionName="2.0.0">
+    package="dev.pagetrim.everyday" android:versionCode="22" android:versionName="2.0.1">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="37"/>
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" android:maxSdkVersion="33"/>
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
@@ -16,6 +16,18 @@
         <activity android:name="dev.pagetrim.app.EverydayActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
+        <activity-alias android:name="dev.pagetrim.app.WidgetEntry" android:exported="false"
+            android:targetActivity="dev.pagetrim.app.EverydayActivity"/>
+        <receiver android:name="dev.pagetrim.app.HomeWidget$Memory" android:exported="false"
+            android:label="@string/widget_memory_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_memory"/>
+        </receiver>
+        <receiver android:name="dev.pagetrim.app.HomeWidget$Storage" android:exported="false"
+            android:label="@string/widget_storage_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_storage"/>
+        </receiver>
         <activity android:name="dev.pagetrim.app.EverydayStorageActivity" android:exported="false"/>
     </application>
 </manifest>
