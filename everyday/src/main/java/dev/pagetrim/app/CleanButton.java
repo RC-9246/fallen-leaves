@@ -39,14 +39,14 @@ final class CleanButton extends FrameLayout {
     setMinimumHeight(ui.dp(61));
     setContentDescription("智能清理");
     setFocusable(true);
-    setOnClickListener(
-        v -> {
-          if (!busy) action.run();
-        });
     ready = layer(ui, "智能清理", R.drawable.mark_spark);
     working = layer(ui, "正在整理", 0);
     finished = layer(ui, "整理完成", R.drawable.mark_check);
     current = ready;
+    setOnClickListener(
+        v -> {
+          if (!busy && current == ready) action.run();
+        });
     finished.setVisibility(INVISIBLE);
     finished.setAlpha(0f);
     working.setVisibility(INVISIBLE);
@@ -87,10 +87,11 @@ final class CleanButton extends FrameLayout {
     if (current == ready) setContentDescription(value);
   }
 
-  void complete() {
+  void complete(String label) {
     busy = false;
     removeCallbacks(backToReady);
-    display(finished, "整理完成，再次智能清理");
+    EverydayStyle.set((TextView) finished.getChildAt(1), label);
+    display(finished, label);
     postDelayed(backToReady, 850);
   }
 

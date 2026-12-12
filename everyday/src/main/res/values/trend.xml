@@ -1,0 +1,5 @@
+<resources>
+    <item type="id" name="trend_previous" />
+    <item type="id" name="trend_next" />
+    <item type="id" name="trend_overview" />
+</resources>

@@ -36,7 +36,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 public final class OrganizerActivity extends Activity {
-  private enum Page {
+  enum Page {
     NOTICES("通知整理", "按应用和类别查看，勾选要清除的通知", R.drawable.mark_bell),
     IDLE("闲置应用", "查看上次使用时间，决定保留哪些应用", R.drawable.mark_clock),
     GRANTS("权限管理", "查看位置、相机等授权，前往系统调整", R.drawable.mark_shield);
@@ -48,6 +48,10 @@ public final class OrganizerActivity extends Activity {
       this.summary = summary;
       this.icon = icon;
     }
+  }
+
+  static void open(Activity host, Page page) {
+    host.startActivity(new Intent(host, OrganizerActivity.class).putExtra("page", page.name()));
   }
 
   static ScrollView menu(EverydayStyle ui) {
@@ -68,11 +72,36 @@ public final class OrganizerActivity extends Activity {
           page.icon,
           page.title,
           page.summary,
-          () ->
-              ui.context.startActivity(
-                  new Intent(ui.context, OrganizerActivity.class).putExtra("page", page.name())));
+          () -> open(ui.context, page));
     }
     body.addView(group, ui.block(18));
+    TextView changes = ui.text("最近变化", 20, ui.ink, true);
+    ui.heading(changes);
+    body.addView(changes, ui.block(24));
+    LinearLayout review = ui.column();
+    review.setBackground(ui.shape(ui.surface, 21));
+    review.setClipToOutline(true);
+    ui.row(
+        review,
+        R.drawable.mark_apps,
+        "空间变化榜",
+        "查看占用增长、缓存回涨和闲置大应用",
+        () -> InsightActivity.open(ui.context, "growth"));
+    ui.divider(review);
+    ui.row(
+        review,
+        R.drawable.mark_bell,
+        "通知排行",
+        "看看最近 7 天哪些应用发来的通知多",
+        () -> NotificationStatsActivity.open(ui.context));
+    ui.divider(review);
+    ui.row(
+        review,
+        R.drawable.mark_shield,
+        "权限复查",
+        "对比上次授权，复查长期不用的应用",
+        () -> InsightActivity.open(ui.context, "grants"));
+    body.addView(review, ui.block(10));
     return scroll;
   }
 
@@ -84,7 +113,7 @@ public final class OrganizerActivity extends Activity {
   private final Runnable tick =
       () -> {
         queued = false;
-        load();
+        refreshNotices();
       };
   private final Runnable onNotices =
       () -> {
@@ -97,13 +126,14 @@ public final class OrganizerActivity extends Activity {
   private Page page;
   private ListView list;
   private Rows adapter;
+  private AppSearch search;
   private TextView state, feedback;
   private Button access, filter;
   private String groupFilter = "";
   private OrganizerApps.Filter idleFilter = OrganizerApps.Filter.MONTH;
   private List<OrganizerApps.App> apps = Collections.emptyList();
   private List<OrganizerNotifications.Group> groups = Collections.emptyList();
-  private final List<Row> rows = new ArrayList<>();
+  private final List<Row> rows = new ArrayList<>(), source = new ArrayList<>();
   private int savedIndex, savedOffset;
   private boolean restorePosition;
   private NotificationReview review;
@@ -126,6 +156,7 @@ public final class OrganizerActivity extends Activity {
       savedOffset = saved.getInt("offset");
       restorePosition = true;
     }
+    if (page == Page.NOTICES && Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
     draft = (NotificationReview.Draft) getLastNonConfigurationInstance();
     ui = new EverydayStyle(this);
     FrameLayout root = new FrameLayout(this);
@@ -158,7 +189,19 @@ public final class OrganizerActivity extends Activity {
     header.addView(access, ui.block(14));
     filter = control("", this::chooseFilter);
     header.addView(filter, ui.block(8));
+    String more = page == Page.NOTICES ? "通知排行" : page == Page.IDLE ? "闲置大应用" : "权限复查";
+    header.addView(
+        link(
+            more + "  ›",
+            () -> {
+              if (page == Page.NOTICES) NotificationStatsActivity.open(this);
+              else InsightActivity.open(this, page == Page.IDLE ? "idle" : "grants");
+            }),
+        ui.block(4));
+    search = new AppSearch(ui, list, header, saved, this::applySearch);
+    search.withChannel(page == Page.NOTICES);
     state = ui.text("", 15, ui.quiet, true);
+    state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     header.addView(state, ui.block(14));
     feedback = ui.text("", 14, ui.accent, false);
     feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -171,7 +214,8 @@ public final class OrganizerActivity extends Activity {
     list.setOnItemClickListener(
         (parent, view, position, id) -> {
           int idx = position - list.getHeaderViewsCount();
-          if (idx >= 0 && idx < rows.size()) rows.get(idx).open.run();
+          if (search.ready() && idx >= 0 && idx < rows.size() && view.getTag() == rows.get(idx))
+            rows.get(idx).open.run();
         });
     int width = getResources().getConfiguration().screenWidthDp > 600 ? ui.dp(600) : -1;
     root.addView(list, new FrameLayout.LayoutParams(width, -1, Gravity.CENTER_HORIZONTAL));
@@ -180,7 +224,9 @@ public final class OrganizerActivity extends Activity {
           (v, insets) -> {
             android.graphics.Insets b =
                 insets.getInsets(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout()
+                        | WindowInsets.Type.ime());
             v.setPadding(b.left, b.top, b.right, b.bottom);
             return insets;
           });
@@ -213,6 +259,7 @@ public final class OrganizerActivity extends Activity {
 
   private void controls(boolean granted) {
     canRead = granted;
+    search.show(granted);
     String text =
         page == Page.NOTICES
             ? granted ? "管理通知使用权" : "开启通知使用权"
@@ -241,6 +288,12 @@ public final class OrganizerActivity extends Activity {
     refresh();
   }
 
+  @Override
+  public void onWindowFocusChanged(boolean hasFocus) {
+    super.onWindowFocusChanged(hasFocus);
+    if (active && hasFocus && canRead && !allowed()) load();
+  }
+
   private void refresh() {
     if (page == Page.NOTICES) {
       try {
@@ -255,6 +308,8 @@ public final class OrganizerActivity extends Activity {
   @Override
   protected void onPause() {
     active = false;
+    rememberPosition();
+    if (search != null) search.pause();
     OrganizerNotifications.stopObserving(onNotices);
     main.removeCallbacks(tick);
     queued = false;
@@ -276,9 +331,18 @@ public final class OrganizerActivity extends Activity {
       review = null;
       if (!isChangingConfigurations()) draft = null;
       groups = Collections.emptyList();
-      rows.clear();
-      if (adapter != null) adapter.notifyDataSetChanged();
     }
+    apps = Collections.emptyList();
+    rows.clear();
+    source.clear();
+    if (adapter != null) adapter.notifyDataSetChanged();
+  }
+
+  private void rememberPosition() {
+    if (list == null || list.getChildCount() == 0 || restorePosition) return;
+    savedIndex = list.getFirstVisiblePosition();
+    savedOffset = list.getChildAt(0).getTop() - list.getPaddingTop();
+    restorePosition = true;
   }
 
   @Override
@@ -291,12 +355,10 @@ public final class OrganizerActivity extends Activity {
     super.onSaveInstanceState(out);
     out.putInt("idleFilter", idleFilter.ordinal());
     out.putString("groupFilter", groupFilter);
-    if (list != null) {
-      out.putInt("first", list.getFirstVisiblePosition());
-      out.putInt(
-          "offset",
-          list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop() - list.getPaddingTop());
-    }
+    if (search != null) search.save(out);
+    rememberPosition();
+    out.putInt("first", savedIndex);
+    out.putInt("offset", savedOffset);
   }
 
   @Override
@@ -305,20 +367,30 @@ public final class OrganizerActivity extends Activity {
     super.onDestroy();
   }
 
+  private void refreshNotices() {
+    if (!active) return;
+    if (page == Page.NOTICES && OrganizerNotifications.listener() != null && allowed())
+      search.whileIdle(this::load);
+    else load();
+  }
+
+  private boolean allowed() {
+    try {
+      return page == Page.GRANTS
+          || (page == Page.NOTICES
+              ? OrganizerNotifications.allowed(this)
+              : StorageRanking.hasUsageAccess(this));
+    } catch (RuntimeException unavailable) {
+      return false;
+    }
+  }
+
   private void load() {
     if (!active) return;
-    boolean granted;
-    try {
-      granted =
-          page == Page.GRANTS
-              || (page == Page.NOTICES
-                  ? OrganizerNotifications.allowed(this)
-                  : StorageRanking.hasUsageAccess(this));
-    } catch (RuntimeException unavailable) {
-      granted = false;
-    }
+    boolean granted = allowed();
     controls(granted);
     if (!granted) {
+      again = false;
       generation++;
       loading = false;
       if (scan != null) scan.cancel(true);
@@ -328,6 +400,9 @@ public final class OrganizerActivity extends Activity {
       groups = Collections.emptyList();
       apps = Collections.emptyList();
       rows.clear();
+      source.clear();
+      restorePosition = false;
+      feedback.setVisibility(View.GONE);
       adapter.notifyDataSetChanged();
       state.setText(page == Page.NOTICES ? "开启通知使用权后，可以查看当前通知。" : "开启使用情况访问权限后，可以查看应用上次使用的时间。");
       return;
@@ -364,15 +439,19 @@ public final class OrganizerActivity extends Activity {
                   () -> {
                     if (!active || ticket != generation) return;
                     loading = false;
+                    if (!allowed()) {
+                      load();
+                      return;
+                    }
                     groups = batch == null ? Collections.emptyList() : batch;
                     apps = records;
                     present();
-                    if (problem != null) state.setText(problem);
-                    else if (page == Page.NOTICES && batch == null) {
+                    if (page == Page.NOTICES && batch == null) {
                       if (review != null) review.close();
                       review = null;
                       state.setText("正在等待系统连接通知服务，可点刷新重试。");
                     }
+                    if (problem != null) state.setText(problem);
                     if (page == Page.NOTICES && batch != null && draft != null) {
                       NotificationReview.Draft pending = draft;
                       draft = null;
@@ -391,16 +470,20 @@ public final class OrganizerActivity extends Activity {
   }
 
   private void present() {
-    rows.clear();
+    source.clear();
     if (page == Page.NOTICES) {
-      int count = 0;
       for (OrganizerNotifications.Group group : groups) {
-        count += group.items.size();
         String info =
             group.channel + " · " + group.items.size() + " 条，" + group.removable + " 条可清除";
-        rows.add(new Row(group.app, info, () -> showGroup(group, null)));
+        source.add(
+            new Row(
+                group.app,
+                group.pkg,
+                group.searchable,
+                group.items.size(),
+                info,
+                () -> showGroup(group, null)));
       }
-      state.setText(count == 0 ? "通知栏目前没有可查看的通知。" : "当前通知  " + count + " 条");
     } else if (page == Page.IDLE) {
       Set<String> kept = OrganizerApps.kept(this);
       long now = System.currentTimeMillis();
@@ -410,9 +493,15 @@ public final class OrganizerActivity extends Activity {
         if (!idleFilter.matches(app.last, now, keep)) continue;
         String when = app.last > 0 ? "上次使用  " + date.format(new Date(app.last)) : "近一年暂无可读使用记录";
         String detail = (keep ? "已保留 · " : "") + when;
-        rows.add(new Row(app.label, detail, () -> idleDetails(app, detail, keep)));
+        source.add(
+            new Row(
+                app.label,
+                app.pkg,
+                app.searchable,
+                1,
+                detail,
+                () -> idleDetails(app, detail, keep)));
       }
-      state.setText(rows.isEmpty() ? "没有符合当前筛选的应用。" : "符合筛选  " + rows.size() + " 个应用");
     } else {
       for (OrganizerApps.App app : apps) {
         int requested = 0, allowed = 0;
@@ -431,10 +520,32 @@ public final class OrganizerActivity extends Activity {
                 + requested
                 + " 项 · "
                 + android.text.TextUtils.join("、", categories);
-        rows.add(new Row(app.label, detail, () -> permissionDetails(app)));
+        source.add(
+            new Row(app.label, app.pkg, app.searchable, 1, detail, () -> permissionDetails(app)));
       }
-      state.setText(rows.isEmpty() ? "没有可列出的应用权限。" : "可查看  " + rows.size() + " 个应用");
     }
+    applySearch();
+  }
+
+  private void applySearch() {
+    if (!active || !canRead) return;
+    rows.clear();
+    int count = 0;
+    for (Row row : source) {
+      if (!search.matches(row.searchable)) continue;
+      rows.add(row);
+      count += row.count;
+    }
+    if (rows.isEmpty() && search.filtering())
+      state.setText(page == Page.NOTICES ? "没有匹配的通知来源。" : "当前筛选下没有匹配的应用。");
+    else if (page == Page.NOTICES)
+      state.setText(
+          count == 0
+              ? "通知栏目前没有可查看的通知。"
+              : (search.filtering() ? "匹配通知  " : "当前通知  ") + count + " 条");
+    else if (page == Page.IDLE)
+      state.setText(rows.isEmpty() ? "没有符合当前筛选的应用。" : "符合筛选  " + count + " 个应用");
+    else state.setText(rows.isEmpty() ? "没有可列出的应用权限。" : "可查看  " + count + " 个应用");
     adapter.notifyDataSetChanged();
     if (restorePosition) {
       list.setSelectionFromTop(Math.min(savedIndex, rows.size()), savedOffset);
@@ -640,10 +751,14 @@ public final class OrganizerActivity extends Activity {
   }
 
   private static final class Row {
-    final String title, detail;
+    final String title, detail, pkg, searchable;
+    final int count;
     final Runnable open;
 
-    Row(String title, String detail, Runnable open) {
+    Row(String title, String pkg, String searchable, int count, String detail, Runnable open) {
+      this.pkg = pkg;
+      this.searchable = searchable;
+      this.count = count;
       this.title = title;
       this.detail = detail;
       this.open = open;
@@ -670,8 +785,9 @@ public final class OrganizerActivity extends Activity {
     public View getView(int index, View recycled, ViewGroup parent) {
       EntryView v = recycled == null ? new EntryView() : (EntryView) recycled;
       Row row = getItem(index);
+      v.setTag(row);
       v.title.setText(row.title);
-      v.detail.setText(row.detail);
+      v.detail.setText(search.detail(row.pkg, row.detail));
       return v;
     }
   }

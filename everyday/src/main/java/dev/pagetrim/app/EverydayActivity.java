@@ -32,6 +32,10 @@ public final class EverydayActivity extends Activity implements EverydaySession.
   private FrameLayout root;
   private EverydayPages pages;
   private StorageHome storage;
+  private HomeAdvice advice;
+  private LinearLayout pinnedRow;
+  private ToolCatalog pinned;
+  private TextView pinnedTitle;
   private EverydaySheet sheet;
   private CleanupWelcome welcome;
   private boolean leavingWelcome;
@@ -49,7 +53,7 @@ public final class EverydayActivity extends Activity implements EverydaySession.
         @Override
         public void run() {
           if (started && welcome == null && pages.page() == EverydayPages.MEMORY) {
-            if (sheet == null) session.refresh();
+            if (sheet == null && !pages.moving()) session.refresh();
             handler.postDelayed(this, 1000);
           }
         }
@@ -58,6 +62,7 @@ public final class EverydayActivity extends Activity implements EverydaySession.
   @Override
   protected void onCreate(Bundle saved) {
     super.onCreate(saved);
+    MemoryJournal.install(getApplication());
     ui = new EverydayStyle(this);
     session = EverydaySession.get(this);
     seenCompletion = session.completed;
@@ -75,7 +80,7 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
     getWindow()
         .setNavigationBarColor(
-            Build.VERSION.SDK_INT >= 26 ? android.graphics.Color.TRANSPARENT : ui.ink);
+            Build.VERSION.SDK_INT >= 26 ? android.graphics.Color.TRANSPARENT : getColor(R.color.navigation_bar));
     if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
 
     root = new FrameLayout(this);
@@ -108,13 +113,30 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     historyButton = history;
     history.setContentDescription("清理记录");
     history.setOnClickListener(v -> openSheet("history"));
-    page.addView(ui.brand(history), ui.block(0));
+    LinearLayout brand = ui.brand(history);
+    ImageButton settings = new ImageButton(this);
+    settings.setImageResource(R.drawable.mark_controls);
+    settings.setColorFilter(ui.accent);
+    settings.setBackground(ui.touch(ui.surface, 24));
+    ui.pad(settings, 12, 12, 12, 12);
+    settings.setContentDescription("设置与隐私");
+    settings.setOnClickListener(v -> startActivity(new Intent(this, ControlsActivity.class)));
+    LinearLayout.LayoutParams action = new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48));
+    action.setMarginStart(ui.dp(9));
+    brand.addView(settings, action);
+    page.addView(brand, ui.block(0));
 
     TextView title = ui.text("运行内存", 34, ui.ink, true);
     title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
     ui.heading(title);
     page.addView(title, ui.block(17));
     page.addView(hero(width), ui.block(14));
+    pinnedRow = new LinearLayout(this);
+    pinnedRow.setGravity(Gravity.CENTER_VERTICAL);
+    pinnedRow.setVisibility(View.GONE);
+    pinnedRow.setBackground(ui.shape(ui.surface, 18));
+    page.addView(pinnedRow, ui.block(12));
+    advice = new HomeAdvice(this, ui, page);
     TextView other = ui.text("清理详情", 20, ui.ink, true);
     ui.heading(other);
     page.addView(other, ui.block(25));
@@ -127,6 +149,8 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     scopeRow = list.getChildAt(0);
     lastRow = list.getChildAt(2);
     overview = last;
+    ui.divider(list);
+    ui.row(list, R.drawable.mark_clock, "运存趋势", "切换前后对比和本周回顾", this::insights);
     ui.divider(list);
     ui.row(list, R.drawable.mark_widget, getString(R.string.widget_add), "在桌面查看运存、智能清理",
         () -> HomeWidget.pin(this, false));
@@ -145,6 +169,11 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     pages = new EverydayPages(ui, scroll, storage, OrganizerActivity.menu(ui), initialPage, this::pageChanged);
     root.addView(pages, new FrameLayout.LayoutParams(-1, -1));
     setContentView(root);
+    // Populate the adjacent page once when idle so a first swipe doesn't build its history.
+    root.postDelayed(() -> {
+      if (started && welcome == null && sheet == null && !pages.moving() && pages.page() == EverydayPages.MEMORY &&
+          !isFinishing() && !isDestroyed()) storage.refresh();
+    }, 450);
     changed();
     if (CleanupPlan.needsWelcome(this)) {
       welcome = new CleanupWelcome(this, ui, saved == null ? null : saved.getBundle("welcome"));
@@ -210,6 +239,8 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     amount = ui.text("—", 46, WHITE, true);
     amount.setFontFeatureSettings("tnum");
     amount.setLetterSpacing(-0.025f);
+    amount.setOnClickListener(v -> insights());
+    amount.setFocusable(true);
     body.addView(amount, ui.block(4));
     total = ui.text("正在读取运存", 13, PALE, false);
     body.addView(total, ui.block(4));
@@ -233,6 +264,66 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     return hero;
   }
 
+  void findTool() {
+    if (sheet == null && welcome == null)
+      startActivityForResult(new Intent(this, ToolFinderActivity.class), ToolFinderActivity.PICK);
+  }
+
+  @Override
+  protected void onActivityResult(int request, int result, Intent data) {
+    super.onActivityResult(request, result, data);
+    if (request != ToolFinderActivity.PICK || result != RESULT_OK || data == null) return;
+    ToolCatalog item = ToolCatalog.named(data.getStringExtra(ToolFinderActivity.RESULT));
+    if (item != null && !isFinishing() && welcome == null && sheet == null)
+      ToolRoutes.open(this, item);
+  }
+
+  void showFileHistory() {
+    storage.allRecords();
+  }
+
+  void openMemoryPanel(String screen) {
+    pages.showForPanel();
+    openSheet(screen);
+  }
+
+  private void refreshPin() {
+    String name = EverydayMemory.prefs(this).getString(ToolCatalog.PIN, "");
+    ToolCatalog item = name.isEmpty() ? null : ToolCatalog.named(name);
+    if (item == pinned) return;
+    pinned = item;
+    if (item != null) {
+      if (pinnedTitle == null) {
+        pinnedTitle = ui.text("", 16, ui.accent, true);
+        pinnedTitle.setMinHeight(ui.dp(54));
+        pinnedTitle.setGravity(Gravity.CENTER_VERTICAL);
+        pinnedTitle.setFocusable(true);
+        pinnedTitle.setBackground(ui.touch(ui.surface, 18));
+        ui.pad(pinnedTitle, 16, 10, 5, 10);
+        pinnedTitle.setOnClickListener(v -> {
+          if (pinned != null) ToolRoutes.open(this, pinned);
+        });
+        pinnedRow.addView(pinnedTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView change = ui.text("更换", 14, ui.quiet, true);
+        change.setContentDescription("更换或取消固定");
+        change.setFocusable(true);
+        change.setGravity(Gravity.CENTER);
+        change.setBackground(ui.touch(ui.surface, 18));
+        change.setOnClickListener(v -> findTool());
+        ui.pad(change, 14, 8, 16, 8);
+        change.setMinHeight(ui.dp(48));
+        pinnedRow.addView(change);
+      }
+      pinnedTitle.setText(item.title + "  ›");
+    }
+    pinnedRow.setVisibility(item == null ? View.GONE : View.VISIBLE);
+  }
+
+  void insights() {
+    MemoryInsightsActivity.prepare(this);
+    startActivity(new Intent(this, MemoryInsightsActivity.class));
+  }
+
   private void smartClean() {
     boolean own = (CleanupPlan.read(this) & CleanupPlan.MEMORY) != 0;
     java.util.Set<String> chosen = EverydayMemory.selection(this);
@@ -254,6 +345,10 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     pages.setDescendantFocusability(ScrollView.FOCUS_BLOCK_DESCENDANTS);
     root.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
     syncBack();
+  }
+
+  void cancelPendingNavigation() {
+    afterSheet = null;
   }
 
   void panelClosed(EverydaySheet closed, View anchor) {
@@ -285,7 +380,9 @@ public final class EverydayActivity extends Activity implements EverydaySession.
   private void pageChanged() {
     syncBack();
     handler.removeCallbacks(sample);
-    if (!started || welcome != null) return;
+    // The selection is immediate for Back. Changing text or rebuilding storage cards
+    // waits for a settled page, so interrupted transitions don't start redundant work.
+    if (!started || welcome != null || pages.moving()) return;
     if (pages.page() == EverydayPages.STORAGE) storage.refresh();
     else if (pages.page() == EverydayPages.MEMORY) handler.post(sample);
   }
@@ -332,6 +429,12 @@ public final class EverydayActivity extends Activity implements EverydaySession.
   }
 
   @Override
+  protected void onUserLeaveHint() {
+    super.onUserLeaveHint();
+    MemoryJournal.userLeaving(this);
+  }
+
+  @Override
   protected void onStart() {
     super.onStart();
     EverydayRefresh.foreground(this);
@@ -345,12 +448,15 @@ public final class EverydayActivity extends Activity implements EverydaySession.
   @Override
   protected void onResume() {
     super.onResume();
+    refreshPin();
+    advice.resume();
     if (sheet != null) sheet.active(true);
-    if (pages.page() == EverydayPages.STORAGE && welcome == null) storage.refresh();
+    if (pages.page() == EverydayPages.STORAGE && welcome == null && !pages.moving()) storage.refresh();
   }
 
   @Override
   protected void onPause() {
+    advice.pause();
     if (sheet != null) sheet.active(false);
     super.onPause();
   }
@@ -371,7 +477,11 @@ public final class EverydayActivity extends Activity implements EverydaySession.
     else clean.busy(false);
     EverydayMemory.Reading r = session.reading;
     if (r != null) {
-      EverydayStyle.amount(amount, EverydayMemory.size(r.available));
+      String reading = EverydayMemory.size(r.available);
+      if (!reading.contentEquals(amount.getText())) {
+        EverydayStyle.amount(amount, reading);
+        amount.setContentDescription(reading + "，查看运存趋势");
+      }
       EverydayStyle.set(
           total,
           "共 "
@@ -379,33 +489,44 @@ public final class EverydayActivity extends Activity implements EverydaySession.
               + "  ·  可用 "
               + Math.round(100d * r.available / r.total)
               + "%");
-      EverydayStyle.set(state, r.low ? "系统报告可用运存偏低" : "运存充足，可以正常使用");
+      long when = session.history.isEmpty() ? 0 : session.history.get(0).at;
+      EverydayStyle.set(state, MemoryReview.advice(System.currentTimeMillis(), when, r.low));
       float fraction = (float) ((double) r.available / r.total);
       if (Math.abs(meter.getScaleX() - fraction) > 0.001f) {
         meter.animate().cancel();
         if (UiMotion.enabled(meter)) meter.animate().scaleX(fraction).setDuration(210).start();
         else meter.setScaleX(fraction);
       }
+    } else if (session.unavailable) {
+      EverydayStyle.set(amount, "—");
+      amount.setContentDescription("暂时没有读数，查看运存趋势");
+      EverydayStyle.set(total, "暂时读不到运存");
+      EverydayStyle.set(state, "正在等待新的整机读数");
+      meter.animate().cancel();
+      meter.setScaleX(0f);
     }
-    int count = EverydayMemory.selection(this).size();
+    java.util.Set<String> chosen = EverydayMemory.selection(this);
+    int count = chosen.size();
+    int skipped = EverydayMemory.skipping(this, chosen).size();
     boolean own = (CleanupPlan.read(this) & CleanupPlan.MEMORY) != 0;
     String scopeText = own ? "落叶自身" : "尚未选择运存清理项目";
     if (count > 0) scopeText = (own ? "落叶和 " : "") + count + " 个自选应用";
+    if (skipped > 0) scopeText += " · 本次跳过 " + skipped + " 个";
     EverydayStyle.set(scope, scopeText);
-    clean.setReadyLabel(own || count > 0 ? "智能清理" : "选择清理项目");
+    clean.setReadyLabel(own || count > skipped ? "智能清理" : skipped > 0 ? "本次全部跳过" : "选择清理项目");
     if (!session.history.isEmpty()) {
       EverydayMemory.Result result = session.history.get(0);
       EverydayStyle.set(
           last,
           result.outcome()
-              + "\n可用运存  "
+              + "\n整机可用  "
               + EverydayMemory.size(result.before)
               + " → "
               + EverydayMemory.size(result.after));
-    }
+    } else EverydayStyle.set(last, "还没有清理记录");
     if (session.completed != seenCompletion) {
       seenCompletion = session.completed;
-      clean.complete();
+      if (!session.history.isEmpty()) clean.complete(session.history.get(0).buttonLabel());
       UiMotion.enter(overview, 0);
       if (!session.history.isEmpty() && pages.page() == EverydayPages.MEMORY && welcome == null)
         clean.announceForAccessibility(session.history.get(0).outcome());

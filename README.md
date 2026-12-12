@@ -4,6 +4,32 @@ Fallen Leaves is an offline Android cleaner. Open the app to see available RAM a
 
 **[Download Fallen Leaves 2.1.0](https://github.com/RC-9246/fallen-leaves/releases/download/v2.1.0/Fallen-Leaves-2.1.0.apk)** · [Download Fallen Leaves Lite 2.0.0](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.0/Fallen-Leaves-Lite-2.0.0.apk) · [Release notes and source](https://github.com/RC-9246/fallen-leaves/releases/tag/v2.1.0) · [SHA-256 checksums](https://github.com/RC-9246/fallen-leaves/releases/download/v2.1.0/SHA256SUMS) · [简体中文](README.zh-CN.md)
 
+## 2.5.0 in development
+
+The download above is the published 2.1.0 release. The standard edition in this source tree keeps the three tabs and both home screen widgets.
+
+- **Memory** adds a seven-day trend, before-and-after readings when switching apps, a weekly review and a one-time skip for selected apps on supported systems.
+- **Storage** adds multi-folder review, duplicate checks, space targets and album review. Folder deletion is permanent. Supported media can go to the system trash after confirmation.
+- **App organizer** adds storage changes, large idle apps, cache growth after a measured drop, optional notification counts and a permission review.
+
+Pull down from the header of Cleanup scope or History. A short pull springs back. Leaving a changed scope offers Save, Discard or Keep editing. Done saves immediately. On Android 7 through 13, Advanced options can filter apps by name, package or selection. Clearing matches leaves other choices intact. Android 14 and later manage other apps’ background processes.
+
+You can undo the last batch of deselections in Advanced options. A deliberate upward drag keeps the sheet open even after a pause. The memory chart has screen reader actions to switch days, jump to today and return to the week.
+
+Searching files keeps existing selections. If a selection is hidden, show all selected items before reviewing them. Leaving the app dismisses the deletion prompt. Returning checks folder access again. On Android 13 and later, photos and videos request access separately.
+
+Notification rankings now show today, yesterday or the last seven calendar days. If recording started today, yesterday is marked as unavailable. Unreadable counts are kept for a retry. Stopping and deleting the counts requires confirmation and leaves system notifications intact. The pinned tool appears first the next time you open the finder.
+
+Tap or scrub the memory plot to inspect a day's retained samples. Select two readings to compare them. The difference reflects the entire device.
+
+In duplicate review, you can ask to keep the earliest or latest modified copy in each group. Review the suggested selection and the paths before confirming permanent deletion. Album review adds large videos. On Android 11 and later, request restoration of visible trashed photos or videos through the system. The album trash cannot recover permanently deleted folder items. Storage history shows up to 30 recent file and album operations.
+
+Use the magnifier on any tab to find 28 tools and pin one below Smart cleanup. Search app lists by app name or package and folder results by file name or path. Settings on the Memory tab lets you manage suggestions, automatic RAM sampling, reduced motion, folder access and local history. The Memory trend screen exports a CSV to a location you choose.
+
+Path protection applies to folder and temporary-file review. Protect a file from its detail view, or add a folder to the protection list. Reapply protection after moving or renaming it. Album review is separate.
+
+[2.5.0 local candidate notes in Chinese](docs/RELEASE-2.5.0.zh-CN.md) · [2.5.0 first review in Chinese](docs/REVIEW-2.5.0.zh-CN.md) · [2.4.0 feature and validation report in Chinese](docs/REVIEW-2.4.0.zh-CN.md) · [2.3.0 feature and validation report in Chinese](docs/REVIEW-2.3.0.zh-CN.md) · [2.2.0 guide to 20 earlier features](docs/REVIEW-2.2.0.zh-CN.md)
+
 ## Which APK should I install?
 
 | App | Choose it for | Updating an existing installation |
@@ -21,7 +47,7 @@ Both editions can be installed side by side. Updating the matching edition prese
 
 ## App organizer
 
-The **应用整理** tab groups three tools. Open a tool to enable the access it needs.
+The **应用整理** tab keeps three everyday tools. Open a tool to enable the access it needs.
 
 - **Notification review** groups active notifications by app and available channel. Select individual notifications to dismiss, or open the channel’s system settings. Ongoing notifications and group summaries are protected. Notification contents are viewed locally.
 - **Idle apps** uses up to one year of system usage records. Filter for at least 30 or 90 days since last use, mark an app to keep, review its permissions, or open its Android details to review or uninstall it. The full list also shows apps with no readable usage record.
@@ -43,6 +69,7 @@ Use JDK 17, Android SDK Platform 37.2, Build Tools 37.0.0 and Android NDK r27c. 
 ```sh
 ./build.sh release
 ./build.sh release lite
+bash tests/test-everyday.sh
 python3 tests/test-apk-alignment.py build/Fallen-Leaves.apk
 python3 tests/test-apk-alignment.py build/Fallen-Leaves-Lite.apk
 ```

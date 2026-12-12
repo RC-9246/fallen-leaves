@@ -88,7 +88,9 @@ final class FolderAnalysis {
     if (!before.equals(after)) editor.remove(REPORT);
     editor.apply();
     if (replaced.isEmpty() || replaced.equals(prefs.getString(CLEAN_URI, ""))) return true;
-    boolean keepRead = replaced.equals(prefs.getString(ANALYSIS_URI, ""));
+    int toolsGrant = FileFolders.access(c, Uri.parse(replaced));
+    if ((toolsGrant & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) return true;
+    boolean keepRead = toolsGrant != 0 || replaced.equals(prefs.getString(ANALYSIS_URI, ""));
     for (UriPermission grant : c.getContentResolver().getPersistedUriPermissions()) {
       if (!replaced.equals(grant.getUri().toString())) continue;
       int held =
@@ -117,6 +119,10 @@ final class FolderAnalysis {
   // Requests start and publish on the main thread. A slower scan cannot overwrite a newer one.
   static long nextScan() {
     return ++sequence;
+  }
+
+  static void discardPendingReports() {
+    savedSequence = nextScan();
   }
 
   static void save(Context c, Report report, long order) {

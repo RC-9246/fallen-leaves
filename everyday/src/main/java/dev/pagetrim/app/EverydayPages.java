@@ -110,6 +110,21 @@ final class EverydayPages extends LinearLayout {
     return selected;
   }
 
+  boolean moving() {
+    return motion != null;
+  }
+
+  // The previous window is still on top when a tool result is returned. Establish a
+  // stationary origin before measuring an expanding sheet, even after a tab retarget.
+  void showForPanel() {
+    if (selected == MEMORY && !moving()) return;
+    cancelMotion();
+    selected = MEMORY;
+    selectControls();
+    settle();
+    changed.run();
+  }
+
   void show(int next) {
     if (selected == next) return;
     int direction = Integer.signum(next - selected);
@@ -147,6 +162,7 @@ final class EverydayPages extends LinearLayout {
             public void onAnimationEnd(Animator animation) {
               motion = null;
               settle();
+              changed.run();
             }
           });
       motion.start();
@@ -185,7 +201,9 @@ final class EverydayPages extends LinearLayout {
       screens[i].setTranslationX(0f);
       offsets[i] = 0f;
     }
-    touchGuard.setVisibility(GONE);
+    // Keep the full-size guard measured. INVISIBLE ignores input and avoids
+    // requesting a layout of the page stack on the first frame of every switch.
+    touchGuard.setVisibility(INVISIBLE);
   }
 
   private void cancelMotion() {

@@ -20,11 +20,15 @@ import dev.pagetrim.everyday.R;
 
 final class EverydayStyle {
   static final int MATCH = -1, WRAP = -2;
+  private static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
   final Activity context;
   final int page, surface, ink, quiet, accent, tint, line;
 
   EverydayStyle(Activity c) {
     context = c;
+    io.github.rootleaf.ui.UiMotion.setReducedMotion(
+        EverydayMemory.prefs(c).getBoolean(ControlsActivity.REDUCE, false));
+    MemoryJournal.setAutomatic(EverydayMemory.prefs(c).getBoolean(ControlsActivity.SAMPLES, true));
     page = c.getColor(R.color.page);
     surface = c.getColor(R.color.surface);
     ink = c.getColor(R.color.ink);
@@ -70,7 +74,21 @@ final class EverydayStyle {
     TextView name = text(context.getString(R.string.app_name), 18, ink, true);
     pad(name, 8, 0, 0, 0);
     bar.addView(name, new LinearLayout.LayoutParams(0, WRAP, 1));
-    if (trailing != null) bar.addView(trailing, new LinearLayout.LayoutParams(dp(48), dp(48)));
+    if (context instanceof EverydayActivity) {
+      android.widget.ImageButton find = new android.widget.ImageButton(context);
+      find.setImageResource(R.drawable.mark_find);
+      find.setColorFilter(accent);
+      find.setContentDescription("查找功能");
+      find.setBackground(touch(surface, 24));
+      pad(find,12,12,12,12);
+      find.setOnClickListener(v -> ((EverydayActivity) context).findTool());
+      bar.addView(find, new LinearLayout.LayoutParams(dp(48),dp(48)));
+    }
+    if (trailing != null) {
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(48), dp(48));
+      p.setMarginStart(dp(9));
+      bar.addView(trailing, p);
+    }
     return bar;
   }
 
@@ -90,7 +108,7 @@ final class EverydayStyle {
     v.setTextSize(sp);
     v.setTextColor(color);
     v.setIncludeFontPadding(false);
-    if (strong) v.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+    if (strong) v.setTypeface(MEDIUM);
     return v;
   }
 

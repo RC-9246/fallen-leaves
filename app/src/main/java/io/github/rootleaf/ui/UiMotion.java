@@ -13,9 +13,15 @@ import android.view.animation.PathInterpolator;
 public final class UiMotion {
     private static final PathInterpolator EASE_OUT = new PathInterpolator(0.2f, 0f, 0f, 1f);
     private UiMotion() {}
+    private static boolean reduced;
+
+    /** An app can opt out of its own motion without changing system settings. */
+    public static void setReducedMotion(boolean value) {
+        reduced = value;
+    }
 
     public static boolean enabled(View view) {
-        if (!view.isAttachedToWindow() || !view.isShown()) return false;
+        if (reduced || !view.isAttachedToWindow() || !view.isShown()) return false;
         if (Build.VERSION.SDK_INT >= 26) return ValueAnimator.areAnimatorsEnabled();
         return Settings.Global.getFloat(view.getContext().getContentResolver(),
                 Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f;

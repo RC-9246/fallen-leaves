@@ -27,6 +27,7 @@ final class StorageHome extends ScrollView
   private final View fill;
   private final LinearLayout history, analysisCard;
   private final SharedPreferences logPrefs, folderPrefs;
+  private android.app.AlertDialog historyDialog;
   private String lastHistory;
   private Uri lastFolder;
   private long lastAnalysis = -1;
@@ -115,9 +116,25 @@ final class StorageHome extends ScrollView
     ui.row(
         group,
         R.drawable.mark_scope,
-        "大文件",
-        "查看所选文件夹里最大的 5 个文件",
-        () -> open(EverydayStorageActivity.Page.LARGE));
+        "大文件与重复文件",
+        "按目标腾空间，复查文件夹、旧安装包和截图",
+        () -> FileToolsActivity.open(ui.context));
+    ui.divider(group);
+    ui.row(
+        group,
+        R.drawable.mark_apps,
+        "相册整理",
+        "对比相似照片，整理截图、录屏和大视频",
+        () -> MediaReviewActivity.open(ui.context));
+    if (android.os.Build.VERSION.SDK_INT >= 30) {
+      ui.divider(group);
+      ui.row(
+          group,
+          R.drawable.mark_history,
+          "相册回收站",
+          "查看系统提供的到期时间，找回照片和视频",
+          () -> MediaReviewActivity.recovery(ui.context));
+    }
     ui.divider(group);
     ui.row(
         group,
@@ -133,8 +150,12 @@ final class StorageHome extends ScrollView
         "查看存储设备和系统清理工具",
         () -> open(EverydayStorageActivity.Page.SPACE));
     ui.divider(group);
-    ui.row(group, R.drawable.mark_widget, ui.context.getString(R.string.widget_add),
-        "在桌面查看剩余空间、打开存储分析", () -> HomeWidget.pin(ui.context, true));
+    ui.row(
+        group,
+        R.drawable.mark_widget,
+        ui.context.getString(R.string.widget_add),
+        "在桌面查看剩余空间、打开存储分析",
+        () -> HomeWidget.pin(ui.context, true));
     page.addView(group, ui.block(10));
     history = ui.column();
     history.setVisibility(GONE);
@@ -203,9 +224,21 @@ final class StorageHome extends ScrollView
     history.removeAllViews();
     history.setVisibility(log.length() == 0 ? GONE : VISIBLE);
     if (log.length() == 0) return;
-    TextView heading = ui.text("最近的文件清理", 20, ui.ink, true);
+    LinearLayout header = new LinearLayout(getContext());
+    header.setGravity(Gravity.CENTER_VERTICAL);
+    TextView heading = ui.text("文件与相册记录", 20, ui.ink, true);
     ui.heading(heading);
-    history.addView(heading);
+    header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+    TextView all = ui.text("查看全部", 15, ui.accent, true);
+    all.setContentDescription("查看全部文件与相册记录");
+    all.setMinHeight(ui.dp(48));
+    all.setFocusable(true);
+    all.setBackground(ui.touch(ui.page, 14));
+    all.setGravity(Gravity.CENTER);
+    ui.pad(all, 12, 0, 12, 0);
+    all.setOnClickListener(v -> allRecords());
+    header.addView(all);
+    history.addView(header);
     LinearLayout records = ui.column();
     records.setBackground(ui.shape(ui.surface, 20));
     ui.pad(records, 16, 2, 16, 14);
@@ -221,6 +254,62 @@ final class StorageHome extends ScrollView
     }
   }
 
+  void allRecords() {
+    if (ui.context.isFinishing() || ui.context.isDestroyed() || historyDialog != null) return;
+    // Construct a fresh snapshot even if opened directly from another tab.
+    JSONArray log = History.parse(History.raw(ui.context));
+    android.app.AlertDialog.Builder sheet =
+        new android.app.AlertDialog.Builder(ui.context)
+            .setTitle("文件与相册记录")
+            .setPositiveButton("完成", null);
+    if (log.length() == 0) sheet.setMessage("暂无记录。在落叶确认删除文件、移入回收站或恢复相册内容后，最近 30 条操作会显示在这里。");
+    else
+      sheet.setAdapter(
+          new android.widget.BaseAdapter() {
+            final DateFormat clock =
+                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM);
+
+            public int getCount() {
+              return Math.min(30, log.length());
+            }
+
+            public JSONObject getItem(int i) {
+              return log.optJSONObject(i);
+            }
+
+            public long getItemId(int i) {
+              return i;
+            }
+
+            public boolean isEnabled(int i) {
+              return false;
+            }
+
+            public boolean areAllItemsEnabled() {
+              return false;
+            }
+
+            public View getView(int index, View recycled, android.view.ViewGroup parent) {
+              TextView row = (TextView) recycled;
+              if (row == null) {
+                row = ui.text("", 15, ui.ink, false);
+                ui.pad(row, 22, 13, 22, 13);
+              }
+              JSONObject item = getItem(index);
+              long time = item == null ? 0 : item.optLong("time");
+              row.setText(
+                  item == null
+                      ? "这条记录不完整"
+                      : (time > 0 ? clock.format(new Date(time)) + "\n" : "")
+                          + item.optString("detail"));
+              return row;
+            }
+          },
+          null);
+    historyDialog = sheet.show();
+    historyDialog.setOnDismissListener(d -> historyDialog = null);
+  }
+
   @Override
   protected void onAttachedToWindow() {
     super.onAttachedToWindow();
@@ -230,6 +319,7 @@ final class StorageHome extends ScrollView
 
   @Override
   protected void onDetachedFromWindow() {
+    if (historyDialog != null) historyDialog.dismiss();
     logPrefs.unregisterOnSharedPreferenceChangeListener(this);
     folderPrefs.unregisterOnSharedPreferenceChangeListener(this);
     super.onDetachedFromWindow();
@@ -237,6 +327,8 @@ final class StorageHome extends ScrollView
 
   @Override
   public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
+    if (prefs == logPrefs && (key == null || "history".equals(key)) && historyDialog != null)
+      historyDialog.dismiss();
     if (isShown() && (prefs == folderPrefs || "history".equals(key) || key == null)) refresh();
   }
 }

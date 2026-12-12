@@ -3,13 +3,16 @@
     <color name="ink">#182B25</color><color name="quiet">#53665E</color>
     <color name="accent">#1D6750</color><color name="tint">#E2F0DF</color>
     <color name="line">#DFE5DB</color>
+    <!-- Legacy three-button navigation uses white icons on every page. -->
+    <color name="navigation_bar">#182B25</color>
     <style name="EverydayBase" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
     <style name="EverydayTheme" parent="@style/EverydayBase">
         <item name="android:windowBackground">@color/page</item>
         <item name="android:statusBarColor">@color/page</item>
-        <item name="android:navigationBarColor">@color/page</item>
+        <item name="android:navigationBarColor">@color/navigation_bar</item>
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:forceDarkAllowed">false</item>

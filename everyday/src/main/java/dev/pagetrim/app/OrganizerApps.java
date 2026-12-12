@@ -52,10 +52,11 @@ final class OrganizerApps {
   }
 
   static final class Grant {
-    final String group, label;
+    final String name, group, label;
     final int state; // 1 granted, 0 denied, -1 unavailable.
 
-    Grant(String group, String label, int state) {
+    Grant(String name, String group, String label, int state) {
+      this.name = name;
       this.group = group;
       this.label = label;
       this.state = state;
@@ -63,7 +64,7 @@ final class OrganizerApps {
   }
 
   static final class App {
-    final String pkg, label, key;
+    final String pkg, label, key, searchable;
     final int uid;
     final long installed, last;
     final List<Grant> grants;
@@ -74,6 +75,7 @@ final class OrganizerApps {
       installed = p.firstInstallTime;
       key = pkg + ":" + uid + ":" + installed;
       this.label = label;
+      searchable = AppSearchQuery.index(label, pkg);
       this.last = last;
       this.grants = grants;
     }
@@ -84,7 +86,7 @@ final class OrganizerApps {
         return p.applicationInfo != null
             && p.applicationInfo.uid == uid
             && p.firstInstallTime == installed;
-      } catch (PackageManager.NameNotFoundException missing) {
+      } catch (PackageManager.NameNotFoundException | SecurityException missing) {
         return false;
       }
     }
@@ -266,7 +268,7 @@ final class OrganizerApps {
             (p.requestedPermissionsFlags[i] & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
                 ? 1
                 : 0;
-      grants.add(new Grant(category(name), def.loadLabel(pm).toString(), state));
+      grants.add(new Grant(name, category(name), def.loadLabel(pm).toString(), state));
     }
     grants.sort(
         (a, b) -> {

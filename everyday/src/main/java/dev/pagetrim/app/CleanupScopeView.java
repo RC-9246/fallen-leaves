@@ -20,6 +20,7 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 import dev.pagetrim.everyday.R;
+import io.github.rootleaf.ui.SlidingSelection;
 import io.github.rootleaf.ui.UiMotion;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -36,12 +37,23 @@ final class CleanupScopeView extends FrameLayout {
   private static final PathInterpolator EASE = new PathInterpolator(.23f, .75f, .22f, 1f);
   private final EverydayStyle ui;
   private final Navigation navigation;
-  private final Set<String> draft;
+  private final Set<String> draft, skip;
+  private boolean skipEdited;
   private final boolean supported = EverydayMemory.canRequestBackground();
   private final AppList current, all;
   private final View guard;
-  private final TextView summary, recommend, clear;
-  private final CleanupChoices choices;
+  private final TextView summary;
+  private final int initialPlan;
+  private TextView recommend, clear;
+  private CleanupChoices choices;
+  private AppSearch search;
+  private LinearLayout filterArea;
+  private final Runnable prepare = () -> prepareAdvanced(null);
+  private SlidingSelection filter;
+  private TextView selectedTab, undoClear;
+  private final Set<String> removedApps = new HashSet<>(), removedSkips = new HashSet<>();
+  private List<EverydayMemory.App> available;
+  private boolean selectedOnly;
   private final Runnable refresh = this::load;
   private boolean advanced, opened, active = true, closed, appEdited;
   private CancellationSignal scan;
@@ -62,7 +74,12 @@ final class CleanupScopeView extends FrameLayout {
         draft.addAll(previous);
       }
     }
+    ArrayList<String> pending = saved == null ? null : saved.getStringArrayList("skipOnce");
+    skip = new HashSet<>(pending != null ? pending : EverydayMemory.skipping(ui.context, draft));
+    skip.retainAll(draft);
+    skipEdited = saved != null && saved.getBoolean("skipEdited");
     int initial = CleanupPlan.read(ui.context);
+    initialPlan = saved == null ? initial : saved.getInt("plan", initial);
     current = new AppList(saved, "current");
     LinearLayout card = ui.column();
     card.setBackground(ui.shape(ui.page, 18));
@@ -86,24 +103,6 @@ final class CleanupScopeView extends FrameLayout {
     current.setAdapter(current.adapter);
 
     all = new AppList(saved, "advanced");
-    choices =
-        new CleanupChoices(
-            ui, saved == null ? initial : saved.getInt("plan", initial), true, this::updateSummary);
-    all.header.addView(choices, ui.block(0));
-    recommend = action("使用推荐组合", choices::recommend);
-    all.header.addView(recommend, ui.block(9));
-    if (supported) {
-      clear =
-          action(
-              "清除选择",
-              () -> {
-                draft.clear();
-                selectionsChanged();
-              });
-      all.section("全部可选应用", clear);
-      all.status.setText("正在读取可选应用…");
-    } else clear = null;
-    all.setAdapter(all.adapter);
     addView(current, new LayoutParams(-1, -1));
     all.setBackgroundColor(ui.surface);
     addView(all, new LayoutParams(-1, -1));
@@ -113,8 +112,42 @@ final class CleanupScopeView extends FrameLayout {
     addView(guard, new LayoutParams(-1, -1));
     advanced = saved != null && saved.getBoolean("advanced");
     position = advanced ? 1f : 0f;
-    updateSummary();
+    if (saved != null) prepareAdvanced(saved);
+    else updateSummary();
     settle();
+  }
+
+  // Keep the second page out of the opening and reversal frames. A fast tap,
+  // restoration or disabled animations can still enter the page synchronously.
+  private void prepareAdvanced(Bundle saved) {
+    if (closed || choices != null) return;
+    choices = new CleanupChoices(ui, initialPlan, true, this::updateSummary);
+    all.header.addView(choices, ui.block(0));
+    recommend = action("使用推荐组合", choices::recommend);
+    all.header.addView(recommend, ui.block(9));
+    if (supported) {
+      selectedOnly = saved != null && saved.getBoolean("selectedOnly");
+      clear = action("清除选择", this::clearDisplayed);
+      all.section("可选应用", clear);
+      if (saved != null) {
+        ArrayList<String> removed = saved.getStringArrayList("removedApps");
+        ArrayList<String> previousSkips = saved.getStringArrayList("removedSkips");
+        if (removed != null) removedApps.addAll(removed);
+        if (previousSkips != null) removedSkips.addAll(previousSkips);
+        removedSkips.retainAll(removedApps);
+      }
+      if (!removedApps.isEmpty()) showUndo();
+      filterArea = ui.column();
+      all.header.addView(filterArea, ui.block(0));
+      search = new AppSearch(ui, all, filterArea, saved, this::filterApps);
+      all.status.setText("正在读取可选应用…");
+    }
+    all.setAdapter(all.adapter);
+    updateSummary();
+  }
+
+  private int plan() {
+    return choices == null ? initialPlan : choices.value();
   }
 
   private TextView action(String label, Runnable click) {
@@ -130,25 +163,124 @@ final class CleanupScopeView extends FrameLayout {
   }
 
   private void updateSummary() {
-    boolean own = (choices.value() & CleanupPlan.MEMORY) != 0;
+    boolean own = (plan() & CleanupPlan.MEMORY) != 0;
     String value = own ? "整理落叶自身的内存" : "尚未选择运存清理项目";
     if (supported && !draft.isEmpty()) value = (own ? "整理落叶和 " : "整理 ") + draft.size() + " 个自选应用";
+    if (!skip.isEmpty()) value += " · 本次跳过 " + skip.size() + " 个";
     EverydayStyle.set(summary, value);
-    boolean recommended = choices.value() == CleanupPlan.RECOMMENDED;
+    if (recommend == null) return;
+    boolean recommended = plan() == CleanupPlan.RECOMMENDED;
     EverydayStyle.set(recommend, recommended ? "已使用推荐组合" : "使用推荐组合");
     recommend.setEnabled(!recommended);
     recommend.setTextColor(recommended ? ui.quiet : ui.accent);
-    if (clear != null) {
-      clear.setEnabled(!draft.isEmpty());
-      clear.setTextColor(draft.isEmpty() ? ui.quiet : ui.accent);
+    if (clear != null && available == null) clear.setEnabled(false);
+  }
+
+  private void showAppFilters() {
+    if (filter == null) {
+      filter = new SlidingSelection(ui.context, ui.tint, 12, ColorStateList.valueOf(0x337CAA8D));
+      filter.setBackground(ui.shape(ui.page, 15));
+      ui.pad(filter, 3, 3, 3, 3);
+      for (int i = 0; i < 2; i++) {
+        boolean selected = i == 1;
+        TextView tab =
+            action(
+                selected ? "只看已选" : "全部可选应用",
+                () -> {
+                  if (selectedOnly == selected) return;
+                  selectedOnly = selected;
+                  filter.select(selected ? 1 : 0);
+                  filterApps();
+                });
+        if (selected) selectedTab = tab;
+        filter.addOption(tab);
+      }
+      filterArea.addView(filter, 0, ui.block(10));
     }
+    filter.select(selectedOnly ? 1 : 0);
+    search.show(true);
+  }
+
+  private void clearDisplayed() {
+    if (available == null || !search.ready()) return;
+    Set<String> removed = new HashSet<>();
+    if (!search.filtering()) removed.addAll(draft);
+    else
+      for (EverydayMemory.App app : all.adapter.items)
+        if (draft.contains(app.key)) removed.add(app.key);
+    if (removed.isEmpty()) return;
+    removedApps.clear();
+    removedSkips.clear();
+    removedApps.addAll(removed);
+    removedSkips.addAll(skip);
+    removedSkips.retainAll(removed);
+    draft.removeAll(removed);
+    showUndo();
+    selectionsChanged();
+  }
+
+  private void showUndo() {
+    if (undoClear == null) {
+      undoClear = action("", this::undoRemoved);
+      undoClear.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+      all.header.addView(undoClear, all.header.indexOfChild(all.status) + 1, ui.block(8));
+    }
+    undoClear.setVisibility(VISIBLE);
+    undoClear.setText("撤销刚才的取消 · " + removedApps.size() + " 个应用");
+  }
+
+  private void undoRemoved() {
+    if (removedApps.isEmpty() || closed) return;
+    draft.addAll(removedApps);
+    if (skip.addAll(removedSkips)) skipEdited = true;
+    removedApps.clear();
+    removedSkips.clear();
+    undoClear.setVisibility(GONE);
+    selectionsChanged();
+  }
+
+  private void forgetUndo(String key) {
+    if (!removedApps.remove(key)) return;
+    removedSkips.remove(key);
+    if (removedApps.isEmpty()) undoClear.setVisibility(GONE);
+    else showUndo();
+  }
+
+  private void filterApps() {
+    if (available == null) return;
+    boolean querying = search.filtering();
+    boolean canClear = !querying && !draft.isEmpty();
+    List<EverydayMemory.App> matches = new ArrayList<>();
+    for (EverydayMemory.App app : available) {
+      boolean chosen = draft.contains(app.key);
+      if (selectedOnly && !chosen || !search.matches(app.searchable)) continue;
+      matches.add(app);
+      if (chosen) canClear = true;
+    }
+    EverydayStyle.set(selectedTab, "只看已选 · " + draft.size());
+    EverydayStyle.set(clear, querying ? "取消匹配项" : "清除选择");
+    clear.setEnabled(canClear);
+    clear.setTextColor(canClear ? ui.accent : ui.quiet);
+    String message;
+    if (querying)
+      message = matches.isEmpty() ? "当前范围没有匹配的应用。" : "找到 " + matches.size() + " 个应用，其他应用的勾选不变。";
+    else if (selectedOnly)
+      message =
+          draft.isEmpty()
+              ? "还没有勾选应用。"
+              : matches.size() < draft.size() ? "部分已选应用当前不可用。" : "已选应用可单独跳过一次。";
+    else message = available.isEmpty() ? "这台手机暂无可选应用。" : "勾选后可单独跳过一次。整理后再次打开应用可能需要重新加载。";
+    EverydayStyle.set(all.status, message);
+    all.adapter.items = matches;
+    all.adapter.notifyDataSetChanged();
   }
 
   private void selectionsChanged() {
     appEdited = true;
+    if (skip.retainAll(draft)) skipEdited = true;
     updateSummary();
     current.adapter.notifyDataSetChanged();
-    all.adapter.notifyDataSetChanged();
+    filterApps();
   }
 
   private final class AppList extends ListView {
@@ -183,12 +315,20 @@ final class CleanupScopeView extends FrameLayout {
     }
 
     void result(List<EverydayMemory.App> apps, boolean full) {
+      if (full) {
+        available = apps;
+        if (apps != null) {
+          showAppFilters();
+          filterApps();
+          restoreScroll();
+          return;
+        }
+        clear.setEnabled(false);
+      }
       String message;
       if (apps == null) message = full ? "暂时读不到可选应用，重新进入可重试。" : "暂时读不到后台状态，可以点刷新重试。";
       else if (apps.isEmpty()) message = full ? "这台手机暂无可选应用。" : "系统暂未显示可整理的后台应用。";
-      else
-        message =
-            full ? "可提前选择。点「智能清理」时会向系统请求整理，再次打开应用可能需要重新加载。" : "勾选后，点「智能清理」会一起整理。这里只显示系统当前可见的后台应用。";
+      else message = full ? "勾选后可单独跳过一次。整理后再次打开应用可能需要重新加载。" : "只显示系统当前可见的后台应用。勾选后可单独跳过一次。";
       EverydayStyle.set(status, message);
       List<EverydayMemory.App> values = apps == null ? Collections.emptyList() : apps;
       if (!adapter.matches(values)) {
@@ -241,29 +381,54 @@ final class CleanupScopeView extends FrameLayout {
     }
 
     public View getView(int i, View recycled, ViewGroup parent) {
-      CheckBox cb = (CheckBox) recycled;
-      if (cb == null) {
-        cb = new CheckBox(ui.context);
-        cb.setMinHeight(ui.dp(48));
-        cb.setTextSize(16);
-        cb.setTextColor(ui.ink);
-        cb.setButtonTintList(
+      LinearLayout row = (LinearLayout) recycled;
+      if (row == null) {
+        row = new LinearLayout(ui.context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        boolean stack = getResources().getConfiguration().fontScale >= 1.35f;
+        if (stack) row.setOrientation(LinearLayout.VERTICAL);
+        CheckBox box = new CheckBox(ui.context);
+        box.setMinHeight(ui.dp(48));
+        box.setTextSize(16);
+        box.setTextColor(ui.ink);
+        box.setButtonTintList(
             new ColorStateList(
                 new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
                 new int[] {ui.accent, ui.quiet}));
+        row.addView(box, stack ? ui.block(0) : new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(action("本次跳过", () -> {}));
       }
+      CheckBox cb = (CheckBox) row.getChildAt(0);
+      TextView once = (TextView) row.getChildAt(1);
       EverydayMemory.App app = getItem(i);
       cb.setOnCheckedChangeListener(null);
-      cb.setText(app.label);
-      cb.setChecked(draft.contains(app.key));
+      cb.setText(
+          this == all.adapter && search.filtering() ? app.label + "\n" + app.pkg : app.label);
+      boolean chosen = draft.contains(app.key);
+      cb.setChecked(chosen);
       cb.jumpDrawablesToCurrentState();
       cb.setOnCheckedChangeListener(
           (v, on) -> {
+            forgetUndo(app.key);
             if (on) draft.add(app.key);
             else draft.remove(app.key);
             selectionsChanged();
           });
-      return cb;
+      boolean skipped = skip.contains(app.key);
+      boolean stacked = row.getOrientation() == LinearLayout.VERTICAL;
+      once.setVisibility(chosen ? VISIBLE : (stacked ? GONE : INVISIBLE));
+      once.setText(skipped ? "取消跳过" : "本次跳过");
+      once.setContentDescription(once.getText() + " · " + app.label);
+      once.setOnClickListener(
+          v -> {
+            if (!draft.contains(app.key)) return;
+            if (!skip.add(app.key)) skip.remove(app.key);
+            skipEdited = true;
+            updateSummary();
+            current.adapter.notifyDataSetChanged();
+            all.adapter.notifyDataSetChanged();
+          });
+      return row;
     }
   }
 
@@ -312,6 +477,7 @@ final class CleanupScopeView extends FrameLayout {
 
   void opened() {
     opened = true;
+    if (choices == null) post(prepare);
     load();
   }
 
@@ -331,7 +497,9 @@ final class CleanupScopeView extends FrameLayout {
 
   void navigate(boolean next) {
     if (closed || !opened || advanced == next) return;
+    if (next) prepareAdvanced(null);
     advanced = next;
+    if (!advanced && search != null) search.dismissKeyboard();
     stopLoading();
     stopAnimation();
     if (!UiMotion.enabled(this)) {
@@ -399,6 +567,11 @@ final class CleanupScopeView extends FrameLayout {
 
   void stop() {
     closed = true;
+    removeCallbacks(prepare);
+    if (search != null) {
+      search.dismissKeyboard();
+      search.pause();
+    }
     stopLoading();
     stopAnimation();
   }
@@ -411,17 +584,38 @@ final class CleanupScopeView extends FrameLayout {
 
   void save(Bundle out) {
     out.putBoolean("advanced", advanced);
-    out.putInt("plan", choices.value());
+    if (search != null) {
+      search.save(out);
+      out.putBoolean("selectedOnly", selectedOnly);
+      if (!removedApps.isEmpty()) {
+        out.putStringArrayList("removedApps", new ArrayList<>(removedApps));
+        out.putStringArrayList("removedSkips", new ArrayList<>(removedSkips));
+      }
+    }
+    out.putInt("plan", plan());
     out.putStringArrayList("choice", new ArrayList<>(draft));
     out.putBoolean("appsEdited", appEdited);
+    out.putStringArrayList("skipOnce", new ArrayList<>(skip));
+    out.putBoolean("skipEdited", skipEdited);
     current.saveScroll(out, "current");
     all.saveScroll(out, "advanced");
   }
 
+  boolean changed() {
+    if (plan() != CleanupPlan.read(ui.context)) return true;
+    return supported
+        && ((appEdited && !draft.equals(EverydayMemory.selection(ui.context)))
+            || (skipEdited && !skip.equals(EverydayMemory.skipping(ui.context, draft))));
+  }
+
   void commit() {
     SharedPreferences.Editor editor =
-        EverydayMemory.prefs(ui.context).edit().putInt(CleanupPlan.KEY, choices.value());
+        EverydayMemory.prefs(ui.context).edit().putInt(CleanupPlan.KEY, plan());
     if (supported && appEdited) editor.putStringSet("chosen_apps", new HashSet<>(draft));
+    if (supported && skipEdited) {
+      long revision = EverydayMemory.prefs(ui.context).getLong("skip_revision", 0);
+      editor.putLong("skip_revision", revision + 1).putStringSet("skip_once", new HashSet<>(skip));
+    }
     editor.apply();
     HomeWidget.refreshInstalled(ui.context, false);
   }

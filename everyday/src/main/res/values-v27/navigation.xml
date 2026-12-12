@@ -1,0 +1,4 @@
+<resources>
+    <!-- These systems can draw dark navigation buttons on a light surface via the theme. -->
+    <color name="navigation_bar">@color/page</color>
+</resources>

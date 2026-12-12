@@ -4,6 +4,7 @@
     <color name="accent">#ABDDB7</color><color name="tint">#2A4132</color>
     <color name="line">#344239</color>
     <style name="EverydayBase" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

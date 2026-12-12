@@ -13,6 +13,7 @@ organizer = root / "everyday/src/main/java/dev/pagetrim/app/OrganizerApps.java"
 with tempfile.TemporaryDirectory() as output:
     subprocess.run(["javac", "-encoding", "UTF-8", "-cp", android, "-d", output,
                     shared / "BackgroundEligibility.java", shared / "StorageController.java",
-                    shared / "StorageRanking.java", organizer, root / "tests/OrganizerUsageTest.java"], check=True)
+                    shared / "StorageRanking.java", organizer.with_name("AppSearchQuery.java"),
+                    organizer, root / "tests/OrganizerUsageTest.java"], check=True)
     subprocess.run(["java", "-cp", os.pathsep.join([output, str(android)]),
                     "dev.pagetrim.app.OrganizerUsageTest"], check=True)

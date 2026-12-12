@@ -51,11 +51,13 @@ final class EverydayMemory {
   }
 
   static final class App {
-    final String label, key;
+    final String label, key, pkg, searchable;
     final int uid;
 
     App(String label, PackageInfo info) {
       this.label = label;
+      pkg=info.packageName;
+      searchable=AppSearchQuery.index(label,pkg);
       uid = info.applicationInfo.uid;
       key = info.packageName + ":" + uid + ":" + info.firstInstallTime;
     }
@@ -68,6 +70,11 @@ final class EverydayMemory {
   static Set<String> selection(Context c) {
     if (!canRequestBackground()) return Collections.emptySet();
     return new HashSet<>(prefs(c).getStringSet("chosen_apps", Collections.emptySet()));
+  }
+
+  static Set<String> skipping(Context c, Set<String> chosen) {
+    if (chosen.isEmpty()) return Collections.emptySet();
+    return MemoryReview.skipping(chosen, prefs(c).getStringSet("skip_once", Collections.emptySet()));
   }
 
   private static App checked(Context c, String pkg, String label, Set<String> protectedApps) {
@@ -133,6 +140,7 @@ final class EverydayMemory {
     final boolean nativeAccepted, collection;
     boolean unifiedReading = true, own = true;
     final int requested, skipped;
+    int intentional;
 
     Result(
         long at,
@@ -163,6 +171,7 @@ final class EverydayMemory {
           .put("gc", collection)
           .put("requested", requested)
           .put("skipped", skipped)
+          .put("intentional", intentional)
           .put("unifiedReading", unifiedReading)
           .put("own", own);
     }
@@ -179,20 +188,30 @@ final class EverydayMemory {
           o.getInt("skipped"));
       unifiedReading = o.optBoolean("unifiedReading", false);
       own = o.optBoolean("own", true);
+      intentional = o.optInt("intentional");
+    }
+
+    String buttonLabel() {
+      if (database > 0) return "已释放缓存";
+      if (requested > 0 || nativeAccepted || collection) return "已提交请求";
+      if (intentional > 0 && !own) return "已跳过";
+      return "检查完成";
     }
 
     String outcome() {
+      if (!own && requested == 0 && intentional > 0) return "本次已跳过，未请求整理应用";
       if (!own) return requested > 0 ? "已请求整理 " + requested + " 个自选应用" : "这次没有可整理的后台应用";
-      if (database > 0) return "落叶缓存已释放 " + size(database);
+      if (database > 0) return "已释放落叶数据库缓存 " + size(database);
       if (nativeAccepted || collection) return "已请求回收落叶的空闲内存";
       return database == 0 ? "落叶没有可释放的数据库缓存" : "系统暂未确认释放结果";
     }
 
     String detail() {
       StringBuilder out = new StringBuilder(outcome());
-      if (database > 0) out.append("（数据库确认）");
+      if (database > 0) out.append("（已确认）");
       if (own && requested > 0) out.append("。已向系统提交 ").append(requested).append(" 个自选应用的后台整理请求");
-      if (skipped > 0) out.append("。有 ").append(skipped).append(" 个自选应用已跳过");
+      if (skipped > 0) out.append("。另有 ").append(skipped).append(" 个应用未能提交");
+      if (intentional > 0) out.append("。按你的设置跳过 ").append(intentional).append(" 个应用，原选择已保留");
       out.append("。");
       if (!unifiedReading) out.append("这条旧记录使用 Android 系统接口读数。");
       return out.toString();

@@ -41,6 +41,7 @@ public final class OrganizerNotifications extends NotificationListenerService {
   @Override
   public void onListenerConnected() {
     connected = this;
+    NotificationStats.connected(this);
     changed();
   }
 
@@ -48,6 +49,7 @@ public final class OrganizerNotifications extends NotificationListenerService {
   public void onListenerDisconnected() {
     if (connected == this) {
       connected = null;
+      NotificationStats.disconnected(this);
       changed();
     }
   }
@@ -60,17 +62,23 @@ public final class OrganizerNotifications extends NotificationListenerService {
 
   @Override
   public void onNotificationPosted(StatusBarNotification item) {
+    NotificationStats.event(this, item, true);
     changed();
   }
 
   @Override
   public void onNotificationRemoved(StatusBarNotification item) {
+    NotificationStats.event(this, item, false);
     changed();
   }
 
   @Override
   public void onNotificationRankingUpdate(RankingMap ranking) {
     changed();
+  }
+
+  static OrganizerNotifications listener() {
+    return connected;
   }
 
   static ComponentName component(Context c) {
@@ -127,7 +135,7 @@ public final class OrganizerNotifications extends NotificationListenerService {
   }
 
   static final class Group {
-    final String pkg, app, channelId, channel;
+    final String pkg, app, channelId, channel, searchable;
     final List<Item> items = new ArrayList<>();
     int removable;
 
@@ -136,6 +144,7 @@ public final class OrganizerNotifications extends NotificationListenerService {
       this.app = app;
       this.channelId = channelId;
       this.channel = channel;
+      searchable = AppSearchQuery.index(app, pkg, channel, channelId);
     }
   }
 
@@ -147,7 +156,7 @@ public final class OrganizerNotifications extends NotificationListenerService {
         && (flags & Notification.FLAG_GROUP_SUMMARY) == 0;
   }
 
-  private static String channelName(RankingMap ranking, StatusBarNotification sbn) {
+  static String channelName(RankingMap ranking, StatusBarNotification sbn) {
     if (Build.VERSION.SDK_INT >= 26 && ranking != null) {
       Ranking row = new Ranking();
       if (ranking.getRanking(sbn.getKey(), row)) {
@@ -200,7 +209,7 @@ public final class OrganizerNotifications extends NotificationListenerService {
           return cmp == 0 ? order.compare(a.channel, b.channel) : cmp;
         });
     for (Group group : result) group.items.sort((a, b) -> Long.compare(b.posted, a.posted));
-    return service == connected ? result : null;
+    return service == connected && allowed(c) ? result : null;
   }
 
   static int dismiss(Context c, Map<String, Long> chosen) {

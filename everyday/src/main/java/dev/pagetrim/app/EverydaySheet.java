@@ -3,11 +3,15 @@ package dev.pagetrim.app;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.app.AlertDialog;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -35,11 +39,19 @@ final class EverydaySheet extends FrameLayout {
   private final Rect clip = new Rect();
   private final int[] source = new int[2], destination = new int[2], labelOrigin = new int[2];
   private final PathInterpolator ease = new PathInterpolator(.22f, .68f, .14f, 1f);
-  private boolean closing, laidOut;
+  private boolean closing, laidOut, expandFromRow;
   private float level;
   private float progress, dx, dy, titleX, titleY, titleScale = 1f;
   private int startWidth, startHeight, historyOffset;
-  private ValueAnimator motion;
+  private ValueAnimator motion, settling;
+  private final PanelGesture gesture = new PanelGesture();
+  private float settleFrom, settleTo;
+  private boolean settleDismiss;
+  private AlertDialog prompt;
+  private VelocityTracker tracker;
+  private float downX, downY, initialY, drag;
+  private boolean pulling;
+  private final int slop;
 
   EverydaySheet(EverydayActivity host, EverydayStyle ui, String page, View anchor, Bundle saved) {
     super(host);
@@ -60,7 +72,20 @@ final class EverydaySheet extends FrameLayout {
     panel.setBackground(ui.shape(ui.surface, 24));
     panel.setClipToOutline(true);
     panel.setClickable(true);
-    ui.pad(panel, 19, 14, 19, 10);
+    slop = ViewConfiguration.get(host).getScaledTouchSlop();
+    ui.pad(panel, 19, 0, 19, 10);
+    LinearLayout grip = ui.column();
+    grip.setOnTouchListener(this::handlePull);
+    ui.pad(grip, 0, 6, 0, 0);
+    View bar = new View(host);
+    bar.setBackground(ui.shape(ui.quiet, 2));
+    bar.setAlpha(.38f);
+    bar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams handle = new LinearLayout.LayoutParams(ui.dp(36), ui.dp(4));
+    handle.gravity = Gravity.CENTER_HORIZONTAL;
+    handle.bottomMargin = ui.dp(4);
+    grip.addView(bar, handle);
+    panel.addView(grip);
     addView(panel, new LayoutParams(-1, -1, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
     LinearLayout header = new LinearLayout(host);
     header.setGravity(Gravity.CENTER_VERTICAL);
@@ -99,7 +124,7 @@ final class EverydaySheet extends FrameLayout {
     done.setBackground(ui.touch(ui.tint, 17));
     done.setOnClickListener(v -> close(true));
     header.addView(done);
-    panel.addView(header);
+    grip.addView(header);
     if (scope) {
       rows = null;
       historyScroll = null;
@@ -158,7 +183,14 @@ final class EverydaySheet extends FrameLayout {
   private void geometry() {
     anchor.getLocationInWindow(source);
     panel.getLocationInWindow(destination);
-    if (scope && anchor.getHeight() > 0) {
+    Rect visible = new Rect();
+    expandFromRow =
+        scope
+            && anchor.getHeight() > 0
+            && anchor.getLocalVisibleRect(visible)
+            && visible.width() == anchor.getWidth()
+            && visible.height() == anchor.getHeight();
+    if (expandFromRow) {
       startWidth = Math.min(panel.getWidth(), anchor.getWidth());
       startHeight = Math.min(panel.getHeight(), anchor.getHeight());
       dx = source[0] - destination[0];
@@ -202,7 +234,7 @@ final class EverydaySheet extends FrameLayout {
     float reveal = Math.max(0f, Math.min(1f, (value - .18f) / .82f));
     done.setAlpha(reveal);
     content.setAlpha(reveal);
-    if (!scope) panel.setAlpha(value);
+    if (!expandFromRow) panel.setAlpha(value);
   }
 
   private void animateTo(float end) {
@@ -238,14 +270,136 @@ final class EverydaySheet extends FrameLayout {
     requestFocus();
   }
 
+  // Children consume button taps first. A gesture on the list never reaches this listener.
+  private boolean handlePull(View view, MotionEvent event) {
+    if (closing || motion != null || prompt != null || !laidOut) return false;
+    int action = event.getActionMasked();
+    float x = event.getRawX(), y = event.getRawY();
+    if (action == MotionEvent.ACTION_DOWN) {
+      releaseTracker();
+      stopSettling();
+      initialY = drag;
+      gesture.begin(drag, getResources().getDisplayMetrics().density, slop);
+      downX = x;
+      downY = y;
+      tracker = VelocityTracker.obtain();
+    }
+    if (tracker == null) return true;
+    if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1) {
+      releaseTracker();
+      settle(false);
+      return true;
+    }
+    // View-local motion no longer represents finger speed once the panel follows the finger.
+    float dx = x - event.getX(), dy = y - event.getY();
+    event.offsetLocation(dx, dy);
+    tracker.addMovement(event);
+    event.offsetLocation(-dx, -dy);
+    float distance = y - downY;
+    if (!pulling && Math.abs(distance) > slop && Math.abs(distance) > Math.abs(x - downX)) {
+      pulling = true;
+      downY += Math.copySign(slop, distance);
+    }
+    if (pulling) {
+      movePanel(initialY + y - downY);
+      gesture.move(drag);
+    }
+    if (action == MotionEvent.ACTION_UP) {
+      tracker.computeCurrentVelocity(1000);
+      boolean dismiss =
+          pulling
+              && gesture.shouldClose(
+                  drag,
+                  panel.getHeight(),
+                  tracker.getYVelocity(),
+                  getResources().getDisplayMetrics().density);
+      releaseTracker();
+      if (dismiss) close(false);
+      else settle(false);
+    }
+    return true;
+  }
+
+  private void releaseTracker() {
+    if (tracker != null) tracker.recycle();
+    tracker = null;
+    pulling = false;
+  }
+
+  private void movePanel(float distance) {
+    int height = Math.max(1, panel.getHeight());
+    drag = Math.min(height, Math.max(0, distance));
+    panel.setTranslationY(drag);
+    scrim.setAlpha(1f - drag / height);
+  }
+
+  private void stopSettling() {
+    if (settling == null || !settling.isStarted()) return;
+    // A cancelled animator still calls onAnimationEnd.
+    settleDismiss = false;
+    settling.cancel();
+  }
+
+  private void settle(boolean dismiss) {
+    stopSettling();
+    float end = dismiss ? panel.getHeight() : 0;
+    if (drag == end || !UiMotion.enabled(this)) {
+      if (dismiss) host.panelClosed(this, anchor);
+      else if (drag != 0) movePanel(0);
+      return;
+    }
+    if (settling == null) {
+      settling = ValueAnimator.ofFloat(0f, 1f);
+      settling.setInterpolator(ease);
+      settling.addUpdateListener(
+          a -> movePanel(settleFrom + (settleTo - settleFrom) * a.getAnimatedFraction()));
+      settling.addListener(
+          new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator a) {
+              if (!settleDismiss) return;
+              settleDismiss = false;
+              host.panelClosed(EverydaySheet.this, anchor);
+            }
+          });
+    }
+    settleFrom = drag;
+    settleTo = end;
+    settleDismiss = dismiss;
+    settling.setDuration(dismiss ? Math.round(110 + 125 * (1 - drag / panel.getHeight())) : 180);
+    settling.start();
+  }
+
   void close(boolean save) {
     if (closing) return;
+    releaseTracker();
+    if (!save && editor != null && editor.changed()) {
+      host.cancelPendingNavigation();
+      if (prompt != null) return;
+      settle(false);
+      prompt =
+          new AlertDialog.Builder(host)
+              .setTitle("保存清理范围？")
+              .setMessage("你修改了清理项目。保存后，下次清理会使用新的选择。")
+              .setNegativeButton("继续编辑", null)
+              .setNeutralButton("放弃修改", (d, w) -> finishClose(false))
+              .setPositiveButton("保存", (d, w) -> finishClose(true))
+              .setOnDismissListener(d -> prompt = null)
+              .show();
+      return;
+    }
+    finishClose(save);
+  }
+
+  private void finishClose(boolean save) {
+    if (closing || !isAttachedToWindow()) return;
     closing = true;
     if (editor != null) {
       editor.stop();
       if (save) editor.commit();
     }
-    if (laidOut) animateTo(0);
+    if (drag > 0) settle(true);
+    else if (laidOut) animateTo(0);
   }
 
   boolean closing() {
@@ -262,6 +416,9 @@ final class EverydaySheet extends FrameLayout {
 
   @Override
   protected void onDetachedFromWindow() {
+    releaseTracker();
+    stopSettling();
+    if (prompt != null) prompt.dismiss();
     if (motion != null) {
       motion.removeAllListeners();
       motion.cancel();
@@ -286,6 +443,10 @@ final class EverydaySheet extends FrameLayout {
   }
 
   void active(boolean visible) {
+    if (!visible && tracker != null) {
+      releaseTracker();
+      settle(false);
+    }
     if (editor != null) editor.active(visible);
   }
 

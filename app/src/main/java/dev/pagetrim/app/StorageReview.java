@@ -56,7 +56,7 @@ final class StorageReview {
     boolean limited, traversalLimited;
   }
 
-  private static String checkTree(Context context, Uri tree) throws IOException {
+  static String checkTree(Context context, Uri tree) throws IOException {
     if (tree == null || !"content".equals(tree.getScheme()) || !AUTHORITY.equals(tree.getAuthority())
         || !DocumentsContract.isTreeUri(tree)) throw new IOException("请选择系统文件管理器中的本机存储文件夹。");
     String root = DocumentsContract.getTreeDocumentId(tree);
@@ -84,9 +84,16 @@ final class StorageReview {
     return c.isNull(column) ? -1 : c.getLong(column);
   }
 
-  private static boolean deletable(Cursor c) {
+  static boolean incomplete(Cursor c) {
+    if (c == null) return true;
+    android.os.Bundle extras = c.getExtras();
+    return extras != null && (extras.getBoolean(DocumentsContract.EXTRA_LOADING)
+        || extras.get(DocumentsContract.EXTRA_ERROR) != null);
+  }
+
+  static boolean deletable(Cursor c) {
     return !c.isNull(5) && (c.getInt(5) & Document.FLAG_SUPPORTS_DELETE) != 0
-        && (c.getInt(5) & Document.FLAG_VIRTUAL_DOCUMENT) == 0;
+        && (c.getInt(5) & (Document.FLAG_VIRTUAL_DOCUMENT | Document.FLAG_PARTIAL)) == 0;
   }
 
   private static StructStat archiveCheckedStat(ContentResolver resolver, Uri file, long expectedSize) {
@@ -127,6 +134,15 @@ final class StorageReview {
   }
 
   static Scan scan(Context context, Uri tree, EnumSet<StorageReviewPolicy.Kind> scopes, CancellationSignal cancel, StorageBreakdown breakdown) throws IOException {
+    return scan(context, tree, scopes, cancel, breakdown, null);
+  }
+
+  interface Visitor {
+    void file(String id, String name, String mime, long size, long modified, boolean deletable);
+  }
+
+  static Scan scan(Context context, Uri tree, EnumSet<StorageReviewPolicy.Kind> scopes,
+      CancellationSignal cancel, StorageBreakdown breakdown, Visitor visitor) throws IOException {
     String root = checkTree(context, tree);
     boolean writable = !scopes.isEmpty() && canWrite(context, tree);
     Scan scan = new Scan();
@@ -140,7 +156,7 @@ final class StorageReview {
       String parent = folders.removeFirst();
       Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent);
       try (Cursor c = resolver.query(children, COLUMNS, null, null, null, cancel)) {
-        if (c == null || c.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING)) {
+        if (incomplete(c)) {
           scan.unavailable++;
           continue;
         }
@@ -162,6 +178,10 @@ final class StorageReview {
             continue;
           }
           long size = number(c, 3), modified = number(c, 4);
+          if (visitor != null && !c.isNull(5) && (c.getInt(5) &
+              (Document.FLAG_VIRTUAL_DOCUMENT | Document.FLAG_PARTIAL)) == 0)
+            visitor.file(id, name, mime, size, modified, deletable(c));
+          else if (visitor != null) scan.unavailable++;
           if (breakdown != null) breakdown.add(name, mime, size);
           scan.files++;
           if (size < 0) scan.unknownSize++;
@@ -198,6 +218,26 @@ final class StorageReview {
 
   static String delete(Context context, Uri tree, List<Item> selected,
       CancellationSignal cancel) throws IOException {
+    return remove(context, tree, selected, cancel).summary();
+  }
+
+  static final class Removed {
+    final int deleted, skipped, remaining;
+    final long bytes;
+    Removed(int deleted, int skipped, int remaining, long bytes) {
+      this.deleted = deleted;
+      this.skipped = skipped;
+      this.remaining = remaining;
+      this.bytes = bytes;
+    }
+    String summary() {
+      return "已删除 " + deleted + " 个文件，所选文件大小合计 " + ByteSize.binary(bytes) + "。跳过 "
+          + skipped + " 个。" + (remaining > 0 ? "未处理 " + remaining + " 个。" : "");
+    }
+  }
+
+  static synchronized Removed remove(Context context, Uri tree, List<Item> selected,
+      CancellationSignal cancel) throws IOException {
     String root = checkTree(context, tree);
     if (!canWrite(context, tree)) throw new IOException("缺少这个文件夹的写入授权，请重新选择。");
     ContentResolver resolver = context.getContentResolver();
@@ -212,7 +252,7 @@ final class StorageReview {
         // SAF has no compare-and-delete operation. Check current identity, metadata, and contents
         // immediately before submitting each single-file request to the trusted local provider.
         try (Cursor c = resolver.query(file, COLUMNS, null, null, null, cancel)) {
-          matches = c != null && c.moveToFirst() && item.id.equals(c.getString(0))
+          matches = !incomplete(c) && c.moveToFirst() && c.getCount() == 1 && item.id.equals(c.getString(0))
               && item.id.substring(item.id.lastIndexOf('/') + 1).equals(c.getString(1))
               && number(c, 3) == item.size && number(c, 4) == item.modified && deletable(c)
               && item.kind != null && item.kind == StorageReviewPolicy.classify(item.id, c.getString(2),
@@ -229,9 +269,7 @@ final class StorageReview {
         skipped++;
       }
     }
-    int remaining = selected.size() - deleted - skipped;
-    return "已删除 " + deleted + " 个文件，所选文件大小合计 " + ByteSize.binary(bytes) + "。跳过 "
-        + skipped + " 个。" + (remaining > 0 ? "未处理 " + remaining + " 个。" : "");
+    return new Removed(deleted, skipped, selected.size() - deleted - skipped, bytes);
   }
 
   private StorageReview() {}

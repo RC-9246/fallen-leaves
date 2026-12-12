@@ -77,6 +77,8 @@ public final class EverydayStorageActivity extends Activity {
     Uri tree;
     CancellationSignal operation;
     StorageReview.Scan scan;
+    Set<String> protection = new HashSet<>();
+    int excluded;
     FolderAnalysis.Report analysis;
     List<StorageRanking.Entry> apps;
     String report = "", space = "";
@@ -197,6 +199,10 @@ public final class EverydayStorageActivity extends Activity {
       state.analysis = null;
       state.scan = null;
       message("文件夹授权已失效，请重新选择。");
+    }
+    if (state.page == Page.FILES && state.tree != null && state.scan != null
+        && state.operation == null && !state.protection.equals(FileProtection.rules(this))) {
+      scan(null);
     }
     if (state != null && state.returningFromSettings && state.page == Page.APPS) {
       state.returningFromSettings = false;
@@ -425,12 +431,16 @@ public final class EverydayStorageActivity extends Activity {
         15,
         false);
     action(state.tree == null ? "选择文件夹" : "更换文件夹", this::pick, idle);
+    if (state.page == Page.FILES)
+      action("保护清单", () -> FileToolsActivity.openProtection(this), idle);
     if (state.tree == null) return;
     label("当前文件夹  " + FolderAnalysis.folderPath(state.tree), 14, false);
     action(idle ? "重新检查" : "正在处理…", () -> scan(null), idle);
     StorageReview.Scan scan = state.scan;
     if (scan == null || !idle) return;
     label("已检查 " + scan.files + " 个文件", 17, true);
+    if (state.page == Page.FILES && state.excluded > 0)
+      label("保护清单已排除 " + state.excluded + " 个候选文件。", 14, false);
     if (scan.limited || scan.unavailable > 0 || scan.unknownSize > 0)
       label("本次只列出已读到的部分。", 14, false);
     if (state.page == Page.LARGE) {
@@ -523,7 +533,19 @@ public final class EverydayStorageActivity extends Activity {
           String note = "";
           try {
             if (toRemove != null) {
-              note = StorageReview.delete(app, tree, toRemove, signal);
+              StorageReview.Removed removed;
+              int protectedFiles;
+              synchronized (StorageReview.class) {
+                List<StorageReview.Item> allowed = new ArrayList<>(toRemove);
+                protectedFiles = FileProtection.exclude(allowed, FileProtection.rules(app));
+                removed = StorageReview.remove(app, tree, allowed, signal);
+              }
+              note = removed.summary()
+                  + (protectedFiles == 0 ? "" : "另有 " + protectedFiles + " 个已保护，未删除。");
+              if (removed.deleted > 0) {
+                FileFolders.invalidate(app);
+                MemoryJournal.files(app, removed.deleted, 0);
+              }
               HomeWidget.refreshInstalled(app, true);
               History.add(app, "文件清理", note);
             }
@@ -554,6 +576,11 @@ public final class EverydayStorageActivity extends Activity {
                 if (generation != s.generation || signal.isCanceled()) return;
                 s.operation = null;
                 s.scan = result;
+                if (review && result != null) {
+                  s.protection = FileProtection.rules(app);
+                  s.excluded = FileProtection.exclude(result.candidates, s.protection);
+                  s.fileChoices.keySet().removeIf(id -> FileToolsPolicy.protectedPath(s.protection, id));
+                }
                 if (analysis != null) {
                   s.analysis = analysis;
                   FolderAnalysis.save(app, analysis, order);
@@ -566,7 +593,12 @@ public final class EverydayStorageActivity extends Activity {
   }
 
   private void review() {
-    List<StorageReview.Item> items = state.scan.candidates;
+    if (state.scan == null || state.operation != null) return;
+    if (!state.protection.equals(FileProtection.rules(this))) {
+      scan(null);
+      return;
+    }
+    List<StorageReview.Item> items = new ArrayList<>(state.scan.candidates);
     String[] labels = new String[items.size()];
     boolean[] checked = new boolean[items.size()];
     for (int i = 0; i < items.size(); i++) {
@@ -593,6 +625,10 @@ public final class EverydayStorageActivity extends Activity {
             .setPositiveButton(
                 "下一步",
                 (d, w) -> {
+                  if (!state.protection.equals(FileProtection.rules(this))) {
+                    scan(null);
+                    return;
+                  }
                   List<StorageReview.Item> picked = new ArrayList<>();
                   long bytes = 0;
                   for (StorageReview.Item item : items)
