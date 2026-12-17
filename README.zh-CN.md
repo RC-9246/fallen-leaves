@@ -1,8 +1,35 @@
-# 落叶
+<h1 align="center">
+  <img src="docs/readme/fallen-leaves-icon.svg" alt="Fallen Leaves app icon" width="52" height="52"> Fallen Leaves · 落叶
+</h1>
+<p align="center">
+  <sub>先看清手机在用什么，再决定清理什么。</sub>
+</p>
+<hr>
+<p align="center">
+  落叶是一款离线 Android 清理应用。打开首页就能看到可用运行内存，点「智能清理」即可按自己的选择整理。底部的「存储清理」可以查看哪些文件占空间。支持 Android 7.0 及以上，无需 Root 或 Shizuku。
+</p>
+<p align="center">
+  <a><b>基础功能支持 Android 7.0+</b> · <b>简体中文界面</b></a>
+</p>
+<p align="center">
+  <a>[</a><a href="https://github.com/RC-9246/fallen-leaves/releases/download/v2.1.0/Fallen-Leaves-2.1.0.apk">下载落叶 2.1.0</a>] ·
+  [<a href="https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.0/Fallen-Leaves-Lite-2.0.0.apk">下载落叶 Lite 2.0.0</a>] ·
+  [<a href="https://github.com/RC-9246/fallen-leaves/releases/tag/v2.1.0">发行说明和源码包</a>] ·
+  [<a href="https://github.com/RC-9246/fallen-leaves/releases/download/v2.1.0/SHA256SUMS">SHA-256 校验</a>]
+  <br><br>
+  [<a href="README.md">English</a>] [<a><ins>简体中文</ins></a>]
+</p>
 
-落叶是一款离线 Android 清理应用。打开首页就能看到可用运行内存，点「智能清理」即可按自己的选择整理。底部的「存储清理」可以查看哪些文件占空间。支持 Android 7.0 及以上，无需 Root 或 Shizuku。
+<p align="center">
+  <a href="https://github.com/RC-9246/fallen-leaves/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat" alt="LICENSE"></a>
+  <a><img src="https://img.shields.io/badge/ui_language-Simplified_Chinese-red?style=flat" alt="UI LANGUAGE"></a>
+  <a><img src="https://img.shields.io/badge/Android%207.0%2B-blue?style=flat" alt="Android 7.0+"></a>
+</p>
+<br><br>
 
-**[下载落叶 2.1.0](https://github.com/RC-9246/fallen-leaves/releases/download/v2.1.0/Fallen-Leaves-2.1.0.apk)** · [下载落叶 Lite 2.0.0](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.0/Fallen-Leaves-Lite-2.0.0.apk) · [发行说明和源码包](https://github.com/RC-9246/fallen-leaves/releases/tag/v2.1.0) · [SHA-256 校验](https://github.com/RC-9246/fallen-leaves/releases/download/v2.1.0/SHA256SUMS) · [English](README.md)
+**快速导航：** [2.5.0 开发版](#250-开发版) · [我该装哪个？](#我该装哪个) · [第一次使用落叶](#第一次使用落叶) · [应用整理](#应用整理) · [把落叶放到桌面](#把落叶放到桌面) · [从源码构建](#从源码构建)
+
+<br>
 
 ## 2.5.0 开发版
 
