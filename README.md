@@ -1,8 +1,35 @@
-# Fallen Leaves · 落叶
+<h1 align="center">
+  <img src="docs/readme/fallen-leaves-icon.svg" alt="Fallen Leaves app icon" width="52" height="52"> Fallen Leaves · 落叶
+</h1>
+<p align="center">
+  <sub>See what your Android phone is using before deciding what to clear.</sub>
+</p>
+<hr>
+<p align="center">
+  Fallen Leaves is an offline Android cleaner. Open the app to see available RAM and tap <b>智能清理</b> (Smart cleanup) to run your selected actions. The <b>存储清理</b> (Storage) tab shows where your files take up space. The app runs on Android 7.0 or later without root or Shizuku. Its interface is in Simplified Chinese.
+</p>
+<p align="center">
+  <a><b>Android 7.0+</b> for the basic app · <b>Simplified Chinese UI</b></a>
+</p>
+<p align="center">
+  <a>[</a><a href="https://github.com/RC-9246/fallen-leaves/releases/download/v2.1.0/Fallen-Leaves-2.1.0.apk">Download Fallen Leaves 2.1.0</a>] ·
+  [<a href="https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.0/Fallen-Leaves-Lite-2.0.0.apk">Download Fallen Leaves Lite 2.0.0</a>] ·
+  [<a href="https://github.com/RC-9246/fallen-leaves/releases/tag/v2.1.0">Release notes and source</a>] ·
+  [<a href="https://github.com/RC-9246/fallen-leaves/releases/download/v2.1.0/SHA256SUMS">SHA-256 checksums</a>]
+  <br><br>
+  [<a><ins>English</ins></a>] [<a href="README.zh-CN.md">简体中文</a>]
+</p>
 
-Fallen Leaves is an offline Android cleaner. Open the app to see available RAM and tap **智能清理** (Smart cleanup) to run your selected actions. The **存储清理** (Storage) tab shows where your files take up space. The app runs on Android 7.0 or later without root or Shizuku. Its interface is in Simplified Chinese.
+<p align="center">
+  <a href="https://github.com/RC-9246/fallen-leaves/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat" alt="LICENSE"></a>
+  <a><img src="https://img.shields.io/badge/ui_language-Simplified_Chinese-red?style=flat" alt="UI LANGUAGE"></a>
+  <a><img src="https://img.shields.io/badge/Android%207.0%2B-blue?style=flat" alt="Android 7.0+"></a>
+</p>
+<br><br>
 
-**[Download Fallen Leaves 2.1.0](https://github.com/RC-9246/fallen-leaves/releases/download/v2.1.0/Fallen-Leaves-2.1.0.apk)** · [Download Fallen Leaves Lite 2.0.0](https://github.com/RC-9246/fallen-leaves/releases/download/v2.0.0/Fallen-Leaves-Lite-2.0.0.apk) · [Release notes and source](https://github.com/RC-9246/fallen-leaves/releases/tag/v2.1.0) · [SHA-256 checksums](https://github.com/RC-9246/fallen-leaves/releases/download/v2.1.0/SHA256SUMS) · [简体中文](README.zh-CN.md)
+**Jump to:** [2.5.0 in development](#250-in-development) · [Which APK should I install?](#which-apk-should-i-install) · [Getting started](#getting-started) · [App organizer](#app-organizer) · [Home screen widgets](#home-screen-widgets) · [Build from source](#build-from-source)
+
+<br>
 
 ## 2.5.0 in development
 
