@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/RC-9246/fallen-leaves/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat" alt="LICENSE"></a>
+  <a href="https://github.com/RC-9246/fallen-leaves/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-red?style=flat" alt="MITNC-1.0"></a>
   <a><img src="https://img.shields.io/badge/ui_language-Simplified_Chinese-red?style=flat" alt="UI LANGUAGE"></a>
   <a><img src="https://img.shields.io/badge/Android%207.0%2B-blue?style=flat" alt="Android 7.0+"></a>
 </p>
@@ -101,4 +101,8 @@ python3 tests/test-apk-alignment.py build/Fallen-Leaves.apk
 python3 tests/test-apk-alignment.py build/Fallen-Leaves-Lite.apk
 ```
 
-安装包分别生成在 `build/Fallen-Leaves.apk` 和 `build/Fallen-Leaves-Lite.apk`。需要调试包时将 `release` 改为 `debug`。签名保存在项目外，使用 `FALLEN_LEAVES_SIGNING_DIR` 指定目录。自行构建的 APK 需要匹配的签名才能覆盖已有安装。[完整构建与测试说明](docs/LITE.zh-CN.md#构建和验证) · [MIT 许可证](LICENSE)
+安装包分别生成在 `build/Fallen-Leaves.apk` 和 `build/Fallen-Leaves-Lite.apk`。需要调试包时将 `release` 改为 `debug`。签名保存在项目外，使用 `FALLEN_LEAVES_SIGNING_DIR` 指定目录。自行构建的 APK 需要匹配的签名才能覆盖已有安装。[完整构建与测试说明](docs/LITE.zh-CN.md#构建和验证)
+
+## 许可
+
+RC-9246 的原创代码和文档采用 [MITNC-1.0](LICENSE)。其他贡献者此前提交的内容（包括 qianchen321 对 README 的修改）保留[原 MIT 许可](LICENSES/MIT.txt)。第三方组件沿用各自的许可证。

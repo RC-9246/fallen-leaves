@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/RC-9246/fallen-leaves/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat" alt="LICENSE"></a>
+  <a href="https://github.com/RC-9246/fallen-leaves/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-red?style=flat" alt="MITNC-1.0"></a>
   <a><img src="https://img.shields.io/badge/ui_language-Simplified_Chinese-red?style=flat" alt="UI LANGUAGE"></a>
   <a><img src="https://img.shields.io/badge/Android%207.0%2B-blue?style=flat" alt="Android 7.0+"></a>
 </p>
@@ -101,4 +101,8 @@ python3 tests/test-apk-alignment.py build/Fallen-Leaves.apk
 python3 tests/test-apk-alignment.py build/Fallen-Leaves-Lite.apk
 ```
 
-The APKs are written to `build/Fallen-Leaves.apk` and `build/Fallen-Leaves-Lite.apk`. Use `debug` in place of `release` for a debug build. The build keeps signing material outside the project. Set `FALLEN_LEAVES_SIGNING_DIR` to reuse your signing identity. An in-place upgrade requires the same signer as the installed copy. [Full build and test instructions](docs/LITE.md#build-and-test) · [MIT license](LICENSE)
+The APKs are written to `build/Fallen-Leaves.apk` and `build/Fallen-Leaves-Lite.apk`. Use `debug` in place of `release` for a debug build. The build keeps signing material outside the project. Set `FALLEN_LEAVES_SIGNING_DIR` to reuse your signing identity. An in-place upgrade requires the same signer as the installed copy. [Full build and test instructions](docs/LITE.md#build-and-test)
+
+## License
+
+[MITNC-1.0](LICENSE) covers RC-9246’s original code and documentation. Earlier contributions by others, including qianchen321’s README edits, remain under the [original MIT license](LICENSES/MIT.txt). Third-party components retain their own licenses.

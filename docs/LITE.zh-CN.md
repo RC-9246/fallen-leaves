@@ -19,7 +19,7 @@
   [<a href="LITE.md">English</a>] [<a><ins>简体中文</ins></a>]
 </p>
 <p align="center">
-  <a href="https://github.com/RC-9246/fallen-leaves/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat" alt="LICENSE"></a>
+  <a href="https://github.com/RC-9246/fallen-leaves/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-red?style=flat" alt="MITNC-1.0"></a>
   <a><img src="https://img.shields.io/badge/ui_language-Simplified_Chinese-red?style=flat" alt="UI LANGUAGE"></a>
   <a><img src="https://img.shields.io/badge/Android%207.0%2B-blue?style=flat" alt="Android 7.0+"></a>
 </p>
@@ -242,4 +242,4 @@ python3 tests/test-apk-alignment.py build/Fallen-Leaves-Lite.apk
 
 本项目由 GPT 在 OpenAI Codex 中主导开发。GPT 编写了原生界面、运存回收逻辑、诊断文件保护规则、构建脚本、测试与文档。项目所有者提出轻量图形界面、保留安装包等需求，并决定公开发布。手机端运行无需 AI 服务。
 
-源码采用 [MIT 许可证](../LICENSE)。
+RC-9246 的原创代码和文档采用 [MITNC-1.0](../LICENSE)。其他贡献者此前提交的内容（包括 qianchen321 对 README 的修改）保留[原 MIT 许可](../LICENSES/MIT.txt)。第三方组件沿用各自的许可证。

@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/RC-9246/fallen-leaves/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat" alt="LICENSE"></a>
+  <a href="https://github.com/RC-9246/fallen-leaves/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-red?style=flat" alt="MITNC-1.0"></a>
   <a><img src="https://img.shields.io/badge/ui_language-Simplified_Chinese-red?style=flat" alt="UI LANGUAGE"></a>
   <a><img src="https://img.shields.io/badge/Android%207.0%2B-blue?style=flat" alt="Android 7.0+"></a>
 </p>
@@ -243,4 +243,4 @@ For 1.3.0, the target tests exercise process identity, changing foreground state
 
 GPT led development in OpenAI Codex. It wrote the native interface, memory controls, diagnostic-file safeguards, build scripts, tests and documentation. The project owner set the goals, including a lightweight GUI and preservation of saved installers, and requested this public release. The Android app runs entirely on the device and does not call an AI service.
 
-Released under the [MIT License](../LICENSE).
+[MITNC-1.0](../LICENSE) covers RC-9246’s original code and documentation. Earlier contributions by others, including qianchen321’s README edits, remain under the [original MIT license](../LICENSES/MIT.txt). Third-party components retain their own licenses.
